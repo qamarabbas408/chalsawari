@@ -27,18 +27,16 @@ const FAB_ICON_SIZE = 26;
 
 const RAW_SOURCES: Record<string, any> = {
   Home: require('../assets/animations/tab-icons/home.json'),
-  Events: require('../assets/animations/tab-icons/calendar.json'),
-  Bookings: require('../assets/animations/tab-icons/bookmark.json'),
-  Setting: require('../assets/animations/tab-icons/settings.json'),
+  Trips: require('../assets/animations/tab-icons/bookmark.json'),
+  Profile: require('../assets/animations/tab-icons/settings.json'),
 };
 
-const SOURCE_ORANGE = Object.fromEntries(
-  Object.entries(RAW_SOURCES).map(([k, v]) => [k, recolorLottie(v, ORANGE)])
-);
-
-const SOURCE_WHITE = Object.fromEntries(
-  Object.entries(RAW_SOURCES).map(([k, v]) => [k, recolorLottie(v, WHITE)])
-);
+const SOURCE_ORANGE: Record<string, any> = {};
+const SOURCE_WHITE: Record<string, any> = {};
+for (const [k, v] of Object.entries(RAW_SOURCES)) {
+  SOURCE_ORANGE[k] = recolorLottie(v, ORANGE);
+  SOURCE_WHITE[k] = recolorLottie(v, WHITE);
+}
 
 const EXPLORE_SOURCE_WHITE = recolorLottie(require('../assets/animations/tab-icons/explore.json'), WHITE);
 const EXPLORE_SOURCE_ORANGE = recolorLottie(require('../assets/animations/tab-icons/explore.json'), ORANGE);
@@ -59,8 +57,8 @@ interface CustomTabBarProps {
   insets: {
     top: number;
     right: number;
-    bottom: number;
     left: number;
+    bottom: number;
   };
 }
 
@@ -68,7 +66,7 @@ export default function CustomTabBar({ state, navigation, insets }: CustomTabBar
   const totalHeight = BAR_HEIGHT + insets.bottom;
   const lottieRefs = useRef<(LottieView | null)[]>([]);
   const fabLottieRef = useRef<LottieView | null>(null);
-  const isExploreFocused = state.index === 2;
+  const isHomeFocused = state.index === 0;
 
   useEffect(() => {
     lottieRefs.current.forEach((ref, i) => {
@@ -79,7 +77,7 @@ export default function CustomTabBar({ state, navigation, insets }: CustomTabBar
         ref?.reset();
       }
     });
-    if (isExploreFocused) {
+    if (isHomeFocused) {
       fabLottieRef.current?.reset();
       fabLottieRef.current?.play();
     } else {
@@ -102,15 +100,14 @@ export default function CustomTabBar({ state, navigation, insets }: CustomTabBar
         <TouchableOpacity
           key={route.key}
           activeOpacity={0.7}
-          onPress={() => navigation.navigate('Explore')}
-          style={styles.exploreColumn}
+          style={styles.centerColumn}
         >
-          <Text style={[styles.label, { color: WHITE, fontFamily: 'Inter-SemiBold' }]}>
-            EXPLORE
-          </Text>
+          <View style={styles.centerSpacer} />
         </TouchableOpacity>
       );
     }
+
+    const hasLottie = !!RAW_SOURCES[route.name];
 
     return (
       <TouchableOpacity
@@ -119,17 +116,23 @@ export default function CustomTabBar({ state, navigation, insets }: CustomTabBar
         onPress={() => handleTabPress(route.name)}
         style={styles.tabItem}
       >
-        <LottieView
-          key={isFocused ? 'active' : 'inactive'}
-          ref={ref => { lottieRefs.current[index] = ref; }}
-          source={isFocused ? SOURCE_ORANGE[route.name] : SOURCE_WHITE[route.name]}
-          style={styles.lottieIcon}
-          loop={false}
-          autoPlay={false}
-          resizeMode="contain"
-        />
+        {hasLottie ? (
+          <LottieView
+            key={isFocused ? 'active' : 'inactive'}
+            ref={ref => { lottieRefs.current[index] = ref; }}
+            source={isFocused ? SOURCE_ORANGE[route.name] : SOURCE_WHITE[route.name]}
+            style={styles.lottieIcon}
+            loop={false}
+            autoPlay={false}
+            resizeMode="contain"
+          />
+        ) : (
+          <Text style={[styles.walletIcon, { color: isFocused ? ORANGE : WHITE }]}>
+            $
+          </Text>
+        )}
         <Text style={[styles.label, { color: isFocused ? ORANGE : WHITE }]}>
-          {route.name === 'Bookings' ? 'Booking' : route.name}
+          {route.name}
         </Text>
       </TouchableOpacity>
     );
@@ -152,12 +155,12 @@ export default function CustomTabBar({ state, navigation, insets }: CustomTabBar
           },
         ]}
       >
-        <TouchableOpacity activeOpacity={0.8} onPress={() => navigation.navigate('Explore')} style={styles.fabPad}>
+        <TouchableOpacity activeOpacity={0.8} onPress={() => navigation.navigate('Home')} style={styles.fabPad}>
           <View style={styles.fab}>
             <LottieView
-              key={isExploreFocused ? 'active' : 'inactive'}
+              key={isHomeFocused ? 'active' : 'inactive'}
               ref={ref => { fabLottieRef.current = ref; }}
-              source={isExploreFocused ? EXPLORE_SOURCE_ORANGE : EXPLORE_SOURCE_WHITE}
+              source={isHomeFocused ? EXPLORE_SOURCE_ORANGE : EXPLORE_SOURCE_WHITE}
               style={styles.fabLottie}
               loop={false}
               autoPlay={false}
@@ -206,16 +209,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingTop: 6,
   },
-  exploreColumn: {
+  centerColumn: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'flex-end',
-    paddingBottom: 6,
+  },
+  centerSpacer: {
+    height: 10,
   },
   lottieIcon: {
     width: ICON_SIZE,
     height: ICON_SIZE,
-    
+  },
+  walletIcon: {
+    fontSize: 22,
+    fontWeight: '800',
+    fontFamily: 'Inter-Bold',
+    width: ICON_SIZE,
+    height: ICON_SIZE,
+    textAlign: 'center',
+    lineHeight: ICON_SIZE,
   },
   label: {
     fontSize: 10,
@@ -246,7 +259,6 @@ const styles = StyleSheet.create({
       },
     }),
   },
-
   fab: {
     width: FAB_SIZE,
     height: FAB_SIZE,
@@ -255,10 +267,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
-  },
-  fabIcon: {
-    fontSize: 22,
-    color: WHITE,
   },
   fabLottie: {
     width: FAB_ICON_SIZE,
