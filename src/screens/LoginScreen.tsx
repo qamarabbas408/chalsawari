@@ -44,7 +44,7 @@ export default function LoginScreen({ navigation }: any) {
     }
 
     if (username.trim() === 'demo' && password.trim() === 'demo') {
-      handleNavigationTo(navigation, 'BottomTabs');
+      handleNavigationTo(navigation, 'Home');
     } else {
       showToast({ message: 'Invalid username or password', type: 'error' });
       passwordRef.current?.shake();

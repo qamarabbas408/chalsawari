@@ -7,7 +7,8 @@ import IntroScreen from '../screens/IntroScreen';
 // import LoginScreen from '../screens/AuthScreen';
 import AuthScreen from '../screens/AuthScreen';
 import LoginScreen from '../screens/LoginScreen';
-import BottomNavigator from './BottomNavigator';
+import HomeScreen from '../screens/HomeScreen';
+// import BottomNavigator from './BottomNavigator'; // kept for future bottom-nav reference
 const Stack = createNativeStackNavigator();
 
 export default function AppNavigator() {
@@ -21,7 +22,8 @@ export default function AppNavigator() {
         <Stack.Screen name="Intro" component={IntroScreen} />
         <Stack.Screen name="Auth" component={AuthScreen} />
         <Stack.Screen name="Login" component={LoginScreen} />
-        <Stack.Screen name="BottomTabs" component={BottomNavigator} />
+        <Stack.Screen name="Home" component={HomeScreen} />
+        {/* <Stack.Screen name="BottomTabs" component={BottomNavigator} /> */}
       </Stack.Navigator>
     </NavigationContainer>
   );
