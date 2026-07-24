@@ -1,0 +1,315 @@
+import React, { useRef, useState, useEffect } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  Platform,
+  Animated,
+} from 'react-native';
+import { MapView, Camera, UserLocation } from '@rnmapbox/maps';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import GlobalFonts from '../styles/GlobalFonts';
+
+const ORANGE = '#f97316';
+const TEAL = '#00635A';
+const WHITE = '#FFFFFF';
+const GILGIT_COORDS: [number, number] = [74.31245, 35.91869];
+
+interface LocationPickerScreenProps {
+  navigation: any;
+  route: {
+    params?: {
+      mode?: 'pickup' | 'destination';
+      initialCoordinate?: [number, number];
+    };
+  };
+}
+
+export default function LocationPickerScreen({ navigation, route }: LocationPickerScreenProps) {
+  const insets = useSafeAreaInsets();
+  const mapRef = useRef<MapView>(null);
+  const cameraRef = useRef<Camera>(null);
+  const [centerCoord, setCenterCoord] = useState<[number, number]>(
+    route.params?.initialCoordinate || GILGIT_COORDS
+  );
+  const [isDragging, setIsDragging] = useState(false);
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const bounceAnim = useRef(new Animated.Value(0)).current;
+  const mode = route.params?.mode || 'destination';
+
+  useEffect(() => {
+    Animated.timing(fadeAnim, {
+      toValue: 1,
+      duration: 400,
+      useNativeDriver: true,
+    }).start();
+  }, [fadeAnim]);
+
+  useEffect(() => {
+    const bounce = Animated.loop(
+      Animated.sequence([
+        Animated.timing(bounceAnim, {
+          toValue: -8,
+          duration: 600,
+          useNativeDriver: true,
+        }),
+        Animated.timing(bounceAnim, {
+          toValue: 0,
+          duration: 600,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    bounce.start();
+    return () => bounce.stop();
+  }, [bounceAnim]);
+
+  const handleMapRegionChange = async () => {
+    if (!mapRef.current) return;
+    try {
+      const center = await mapRef.current.getCenter();
+      if (center) {
+        setCenterCoord(center as [number, number]);
+      }
+    } catch (e) {
+      // silent
+    }
+  };
+
+  const handleConfirm = () => {
+    navigation.navigate({
+      name: 'Explore',
+      params: {
+        selectedCoordinate: centerCoord,
+        selectedLabel: `${centerCoord[1].toFixed(4)}, ${centerCoord[0].toFixed(4)}`,
+        pickerMode: mode,
+      },
+      merge: true,
+    });
+  };
+
+  return (
+    <View style={styles.container}>
+      <MapView
+        ref={mapRef}
+        style={styles.map}
+        styleURL="mapbox://styles/mapbox/dark-v11"
+        onRegionDidChange={handleMapRegionChange}
+        onRegionWillChange={() => setIsDragging(true)}
+        onDidFinishLoadingMap={() => setIsDragging(false)}
+      >
+        <Camera
+          ref={cameraRef}
+          zoomLevel={15}
+          centerCoordinate={centerCoord}
+          animationMode="none"
+        />
+        <UserLocation visible />
+      </MapView>
+
+      {/* Center pin */}
+      <View style={styles.pinContainer} pointerEvents="none">
+        <Animated.View style={[styles.pinWrapper, { transform: [{ translateY: bounceAnim }] }]}>
+          <View style={styles.pin}>
+            <View style={styles.pinDot} />
+          </View>
+          <View style={styles.pinShadow} />
+        </Animated.View>
+      </View>
+
+      {/* Drag hint */}
+      {isDragging && (
+        <Animated.View style={[styles.dragHint, { opacity: fadeAnim }]}>
+          <Text style={styles.dragHintText}>Move the map to position the pin</Text>
+        </Animated.View>
+      )}
+
+      {/* Top bar */}
+      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
+        <TouchableOpacity
+          style={styles.backBtn}
+          activeOpacity={0.7}
+          onPress={() => navigation.goBack()}
+        >
+          <Text style={styles.backArrow}>←</Text>
+        </TouchableOpacity>
+        <View style={styles.topTitle}>
+          <Text style={styles.topTitleText}>
+            {mode === 'pickup' ? 'Set pickup location' : 'Set destination'}
+          </Text>
+        </View>
+        <View style={{ width: 40 }} />
+      </View>
+
+      {/* Coordinates display */}
+      <View style={styles.coordBadge}>
+        <Text style={styles.coordText}>
+          {centerCoord[1].toFixed(4)}, {centerCoord[0].toFixed(4)}
+        </Text>
+      </View>
+
+      {/* Bottom confirm */}
+      <Animated.View style={[styles.bottomBar, { paddingBottom: insets.bottom + 16 }, { opacity: fadeAnim }]}>
+        <TouchableOpacity
+          style={styles.confirmBtn}
+          activeOpacity={0.85}
+          onPress={handleConfirm}
+        >
+          <Text style={styles.confirmText}>
+            Confirm {mode === 'pickup' ? 'Pickup' : 'Destination'}
+          </Text>
+        </TouchableOpacity>
+      </Animated.View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  map: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  pinContainer: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: -20,
+  },
+  pinWrapper: {
+    alignItems: 'center',
+  },
+  pin: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: ORANGE,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 3,
+    borderColor: WHITE,
+    ...Platform.select({
+      ios: {
+        shadowColor: ORANGE,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.4,
+        shadowRadius: 10,
+      },
+      android: {
+        elevation: 12,
+      },
+    }),
+  },
+  pinDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: WHITE,
+  },
+  pinShadow: {
+    width: 20,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(0,0,0,0.25)',
+    marginTop: 4,
+  },
+  dragHint: {
+    position: 'absolute',
+    top: 110,
+    alignSelf: 'center',
+    backgroundColor: 'rgba(15,23,42,0.85)',
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  dragHintText: {
+    fontFamily: GlobalFonts.Inter.Medium,
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.8)',
+  },
+  topBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    zIndex: 10,
+  },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(15,23,42,0.8)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  backArrow: {
+    fontSize: 20,
+    color: WHITE,
+    fontFamily: GlobalFonts.Inter.SemiBold,
+  },
+  topTitle: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  topTitleText: {
+    fontFamily: GlobalFonts.Montserrat.SemiBold,
+    fontSize: 16,
+    color: WHITE,
+  },
+  coordBadge: {
+    position: 'absolute',
+    top: 110,
+    alignSelf: 'center',
+    backgroundColor: 'rgba(15,23,42,0.8)',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  coordText: {
+    fontFamily: GlobalFonts.Inter.Medium,
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.6)',
+  },
+  bottomBar: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    backgroundColor: 'transparent',
+  },
+  confirmBtn: {
+    backgroundColor: ORANGE,
+    borderRadius: 16,
+    paddingVertical: 17,
+    alignItems: 'center',
+    ...Platform.select({
+      ios: {
+        shadowColor: ORANGE,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.35,
+        shadowRadius: 12,
+      },
+      android: {
+        elevation: 8,
+      },
+    }),
+  },
+  confirmText: {
+    fontFamily: GlobalFonts.Montserrat.Bold,
+    fontSize: 16,
+    color: WHITE,
+    letterSpacing: 0.3,
+  },
+});

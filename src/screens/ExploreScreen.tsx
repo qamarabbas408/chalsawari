@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useRef, useEffect, useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -9,7 +9,7 @@ import {
   Platform,
   Animated,
 } from 'react-native';
-import { MapView, Camera, UserLocation } from '@rnmapbox/maps';
+import { MapView, Camera, UserLocation, ShapeSource, LineLayer } from '@rnmapbox/maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import GlobalFonts from '../styles/GlobalFonts';
 import Sidebar from '../components/Sidebar';
@@ -18,34 +18,82 @@ const { width } = Dimensions.get('window');
 const ORANGE = '#f97316';
 const TEAL = '#00635A';
 const WHITE = '#FFFFFF';
-const KARACHI_COORDS: [number, number] = [67.0011, 24.8607];
+const GILGIT_COORDS: [number, number] = [74.31245, 35.91869];
 
 const RIDE_OPTIONS = [
-  { id: 'ride', icon: '🚗', label: 'Ride', desc: 'Everyday rides', eta: '2 min' },
-  { id: 'premium', icon: '🛡️', label: 'Premium', desc: 'Luxury comfort', eta: '5 min' },
-  { id: 'xl', icon: '🚐', label: 'XL', desc: 'Up to 6 seats', eta: '4 min' },
-  { id: 'auto', icon: '🛺', label: 'Auto', desc: 'Short trips', eta: '1 min' },
+  { id: 'ride', icon: '🚗', label: 'Ride', desc: 'Everyday rides', eta: '2 min', price: 'PKR 350' },
+  { id: 'premium', icon: '🛡️', label: 'Premium', desc: 'Luxury comfort', eta: '5 min', price: 'PKR 800' },
+  { id: 'xl', icon: '🚐', label: 'XL', desc: 'Up to 6 seats', eta: '4 min', price: 'PKR 600' },
+  { id: 'auto', icon: '🛺', label: 'Auto', desc: 'Short trips', eta: '1 min', price: 'PKR 180' },
 ];
 
 const SAVED_PLACES = [
-  { icon: '🏠', label: 'Home', address: '123 Main Street, Gulshan-e-Iqbal' },
-  { icon: '💼', label: 'Work', address: '456 Business Ave, Clifton' },
+  { icon: '🏠', label: 'Home', address: 'City Area, Gilgit', coordinate: [74.3386, 35.9225] as [number, number] },
+  { icon: '💼', label: 'Work', address: 'Main Bazaar, Gilgit', coordinate: [74.2962, 35.8820] as [number, number] },
 ];
 
 const RECENT_DESTINATIONS = [
-  { icon: '🛒', label: 'Dolmen City Mall', address: 'Hyderi, Nazimabad' },
-  { icon: '✈️', label: 'Jinnah International', address: 'Airport Road, Malir' },
-  { icon: '🏥', label: 'Aga Khan Hospital', address: 'Stadium Road, Saddar' },
+  { icon: '🏔️', label: 'Naltar Valley', address: 'Naltar, Gilgit-Baltistan', coordinate: [74.1750, 36.0530] as [number, number] },
+  { icon: '✈️', label: 'Gilgit Airport', address: 'Airport Road, Gilgit', coordinate: [74.4010, 35.9188] as [number, number] },
+  { icon: '🏥', label: 'DHQ Hospital', address: 'Hospital Road, Gilgit', coordinate: [74.3150, 35.9120] as [number, number] },
 ];
+
+function computeCurve(
+  from: [number, number],
+  to: [number, number],
+): [number, number][] {
+  const midX = (from[0] + to[0]) / 2;
+  const midY = (from[1] + to[1]) / 2;
+  const dx = to[0] - from[0];
+  const dy = to[1] - from[1];
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  if (dist === 0) return [from];
+  const curvature = dist * 0.2;
+  const cpx = midX - (dy / dist) * curvature;
+  const cpy = midY + (dx / dist) * curvature;
+
+  const points: [number, number][] = [];
+  const steps = 40;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const x = (1 - t) * (1 - t) * from[0] + 2 * (1 - t) * t * cpx + t * t * to[0];
+    const y = (1 - t) * (1 - t) * from[1] + 2 * (1 - t) * t * cpy + t * t * to[1];
+    points.push([x, y]);
+  }
+  return points;
+}
 
 interface ExploreScreenProps {
   navigation: any;
+  route?: any;
 }
 
-export default function ExploreScreen({ navigation }: ExploreScreenProps) {
+export default function ExploreScreen({ navigation, route }: ExploreScreenProps) {
   const insets = useSafeAreaInsets();
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const [sidebarVisible, setSidebarVisible] = useState(false);
+  const [pickupCoord, setPickupCoord] = useState<[number, number]>(GILGIT_COORDS);
+  const [pickupLabel, setPickupLabel] = useState('Current location');
+  const [pickupSelecting, setPickupSelecting] = useState(false);
+  const [pendingPickupCoord, setPendingPickupCoord] = useState<[number, number]>(GILGIT_COORDS);
+  const [destination, setDestination] = useState<{ name: string; address: string; coordinate: [number, number]; icon: string } | null>(null);
+  const [selectedRide, setSelectedRide] = useState<string | null>(null);
+  const routeFade = useRef(new Animated.Value(0)).current;
+  const mapRef = useRef<MapView>(null);
+
+  // Handle location picker result (destination only)
+  useEffect(() => {
+    if (route?.params?.selectedCoordinate && route?.params?.pickerMode === 'destination') {
+      const coord = route.params.selectedCoordinate as [number, number];
+      const label = route.params.selectedLabel as string | undefined;
+      setDestination({
+        name: label || 'Custom location',
+        address: label || `${coord[1].toFixed(4)}, ${coord[0].toFixed(4)}`,
+        coordinate: coord,
+        icon: '📍',
+      });
+    }
+  }, [route?.params?.selectedCoordinate, route?.params?.pickerMode, route?.params?.selectedLabel]);
 
   useEffect(() => {
     const pulse = Animated.loop(
@@ -66,118 +114,293 @@ export default function ExploreScreen({ navigation }: ExploreScreenProps) {
     return () => pulse.stop();
   }, [pulseAnim]);
 
+  useEffect(() => {
+    if (destination) {
+      Animated.timing(routeFade, {
+        toValue: 1,
+        duration: 600,
+        useNativeDriver: true,
+      }).start();
+    } else {
+      Animated.timing(routeFade, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [destination, routeFade]);
+
+  const handlePickupInputPress = useCallback(() => {
+    setPendingPickupCoord(pickupCoord);
+    setPickupSelecting(true);
+  }, [pickupCoord]);
+
+  const handleConfirmPickup = useCallback(() => {
+    setPickupCoord(pendingPickupCoord);
+    setPickupLabel(`${pendingPickupCoord[1].toFixed(4)}, ${pendingPickupCoord[0].toFixed(4)}`);
+    setPickupSelecting(false);
+  }, [pendingPickupCoord]);
+
+  const handleCancelPickup = useCallback(() => {
+    setPendingPickupCoord(pickupCoord);
+    setPickupSelecting(false);
+  }, [pickupCoord]);
+
+  const handleMapCameraChanged = useCallback(async () => {
+    if (!pickupSelecting || !mapRef.current) return;
+    try {
+      const center = await mapRef.current.getCenter();
+      if (center) {
+        setPendingPickupCoord(center as [number, number]);
+      }
+    } catch (e) {
+      // silent
+    }
+  }, [pickupSelecting]);
+
+  const handleSelectPlace = useCallback((place: { label: string; address: string; coordinate: [number, number]; icon: string }) => {
+    setDestination({
+      name: place.label,
+      address: place.address,
+      coordinate: place.coordinate,
+      icon: place.icon,
+    });
+  }, []);
+
+  const handleClearDestination = useCallback(() => {
+    setDestination(null);
+    setSelectedRide(null);
+  }, []);
+
+  const routeGeoJSON = destination
+    ? {
+        type: 'FeatureCollection' as const,
+        features: [
+          {
+            type: 'Feature' as const,
+            properties: {},
+            geometry: {
+              type: 'LineString' as const,
+              coordinates: computeCurve(pickupCoord, destination.coordinate),
+            },
+          },
+        ],
+      }
+    : null;
+
   return (
     <View style={styles.container}>
       <MapView
+        ref={mapRef}
         style={styles.map}
         styleURL="mapbox://styles/mapbox/dark-v11"
+        onCameraChanged={handleMapCameraChanged}
+        zoomEnabled
+        scrollEnabled
+        pitchEnabled
+        rotateEnabled
       >
-        <Camera zoomLevel={14} centerCoordinate={KARACHI_COORDS} />
-        <UserLocation visible />
+        <Camera
+          zoomLevel={destination && !pickupSelecting ? 13 : 14}
+          centerCoordinate={
+            pickupSelecting
+              ? pendingPickupCoord
+              : destination
+                ? [
+                    (pickupCoord[0] + destination.coordinate[0]) / 2,
+                    (pickupCoord[1] + destination.coordinate[1]) / 2,
+                  ]
+                : pickupCoord
+          }
+          animationDuration={800}
+        />
+        <UserLocation visible={!pickupSelecting} />
+
+        {destination && !pickupSelecting && routeGeoJSON && (
+          <ShapeSource id="route-source" shape={routeGeoJSON}>
+            <LineLayer
+              id="route-line"
+              style={{
+                lineColor: ORANGE,
+                lineWidth: 4,
+                lineCap: 'round',
+                lineJoin: 'round',
+              }}
+            />
+          </ShapeSource>
+        )}
       </MapView>
 
+      {/* Center pin — always visible */}
+      <View style={styles.centerPinContainer} pointerEvents="none">
+        <View style={styles.centerPinWrapper}>
+          <View style={styles.centerPin}>
+            <View style={styles.centerPinDot} />
+          </View>
+          <View style={styles.centerPinLine} />
+          <View style={styles.centerPinShadow} />
+        </View>
+      </View>
+
+      {/* Pickup selecting hint */}
+      {pickupSelecting && (
+        <View style={styles.pickupHint}>
+          <Text style={styles.pickupHintText}>Drag the map to move pickup pin</Text>
+        </View>
+      )}
+
+      {/* Top bar */}
       <View style={styles.topBar}>
         <View style={styles.topBarLeft}>
-          <TouchableOpacity
-            style={styles.profileBtn}
-            activeOpacity={0.7}
-            onPress={() => setSidebarVisible(true)}
-          >
-            <Text style={styles.profileInitial}>Q</Text>
-          </TouchableOpacity>
+          {pickupSelecting ? (
+            <TouchableOpacity
+              style={styles.cancelBtn}
+              activeOpacity={0.7}
+              onPress={handleCancelPickup}
+            >
+              <Text style={styles.cancelBtnText}>✕</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={styles.profileBtn}
+              activeOpacity={0.7}
+              onPress={() => setSidebarVisible(true)}
+            >
+              <Text style={styles.profileInitial}>Q</Text>
+            </TouchableOpacity>
+          )}
         </View>
         <TouchableOpacity style={styles.topBarRight} activeOpacity={0.7}>
           <Text style={styles.topBarIcon}>🔔</Text>
         </TouchableOpacity>
       </View>
 
+      {/* Bottom sheet */}
       <View style={styles.bottomSheet}>
         <View style={styles.sheetHandle} />
 
-        <TouchableOpacity
-          style={styles.searchBar}
-          activeOpacity={0.85}
-          onPress={() => navigation.navigate('Search')}
-        >
-          <View style={styles.searchDotWrap}>
-            <Animated.View
-              style={[
-                styles.searchDotPulse,
-                {
-                  transform: [{ scale: pulseAnim }],
-                  opacity: pulseAnim.interpolate({
-                    inputRange: [1, 1.6],
-                    outputRange: [0.4, 0],
-                  }),
-                },
-              ]}
-            />
-            <View style={styles.searchDot} />
+        {/* Pickup / Destination input block */}
+        {!pickupSelecting && (
+          <View style={styles.inputBlock}>
+            {/* Pickup input */}
+            <TouchableOpacity
+              style={styles.inputRow}
+              activeOpacity={0.85}
+              onPress={handlePickupInputPress}
+            >
+              <View style={styles.inputDotCol}>
+                <View style={styles.pickupDot} />
+              </View>
+              <View style={styles.inputField}>
+                <Text style={styles.inputLabel}>Pickup</Text>
+                <Text style={styles.inputValue} numberOfLines={1}>{pickupLabel}</Text>
+              </View>
+              <Text style={styles.inputChevron}>⌄</Text>
+            </TouchableOpacity>
+
+            {/* Dotted connector line */}
+            <View style={styles.dottedCol}>
+              <View style={styles.dottedLine} />
+            </View>
+
+            {/* Destination input */}
+            <TouchableOpacity
+              style={styles.inputRow}
+              activeOpacity={0.85}
+              onPress={() => navigation.navigate('LocationPicker', { mode: 'destination' })}
+            >
+              <View style={styles.inputDotCol}>
+                <View style={styles.destDot} />
+              </View>
+              <View style={styles.inputField}>
+                <Text style={styles.inputLabel}>Destination</Text>
+                {destination ? (
+                  <View style={styles.destValueRow}>
+                    <Text style={styles.inputValue} numberOfLines={1}>{destination.name}</Text>
+                    <TouchableOpacity onPress={handleClearDestination} activeOpacity={0.7}>
+                      <Text style={styles.clearBtn}>✕</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <Text style={styles.inputPlaceholder}>Where are you going?</Text>
+                )}
+              </View>
+            </TouchableOpacity>
           </View>
-          <View style={styles.searchInput}>
-            <Text style={styles.searchPlaceholder}>Where are you going?</Text>
+        )}
+
+        {/* Pickup selecting mode — confirm button */}
+        {pickupSelecting && (
+          <View style={styles.pickupConfirmBlock}>
+            <Text style={styles.pickupConfirmCoords}>
+              {pendingPickupCoord[1].toFixed(5)}, {pendingPickupCoord[0].toFixed(5)}
+            </Text>
+            <TouchableOpacity
+              style={styles.pickupConfirmBtn}
+              activeOpacity={0.85}
+              onPress={handleConfirmPickup}
+            >
+              <Text style={styles.pickupConfirmBtnText}>Confirm pickup</Text>
+            </TouchableOpacity>
           </View>
-          <View style={styles.searchTimeBadge}>
-            <Text style={styles.searchTimeText}>Now</Text>
-          </View>
-        </TouchableOpacity>
+        )}
 
         <ScrollView
           showsVerticalScrollIndicator={false}
           bounces={false}
         >
-          <View style={styles.quickRow}>
-            <TouchableOpacity style={styles.quickBtn} activeOpacity={0.8}>
-              <View style={[styles.quickIconBg, { backgroundColor: 'rgba(249,115,22,0.15)' }]}>
-                <Text style={styles.quickIcon}>📍</Text>
-              </View>
-              <Text style={styles.quickLabel}>Set location{'\n'}on map</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.quickBtn} activeOpacity={0.8}>
-              <View style={[styles.quickIconBg, { backgroundColor: 'rgba(0,99,90,0.2)' }]}>
-                <Text style={styles.quickIcon}>🕐</Text>
-              </View>
-              <Text style={styles.quickLabel}>Schedule{'\n'}a ride</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.quickBtn} activeOpacity={0.8}>
-              <View style={[styles.quickIconBg, { backgroundColor: 'rgba(99,102,241,0.15)' }]}>
-                <Text style={styles.quickIcon}>🔄</Text>
-              </View>
-              <Text style={styles.quickLabel}>Repeat{'\n'}last ride</Text>
-            </TouchableOpacity>
-          </View>
-
-          <Text style={styles.sectionTitle}>Choose a ride</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.rideScroll}
-          >
-            {RIDE_OPTIONS.map(option => (
-              <TouchableOpacity key={option.id} style={styles.rideCard} activeOpacity={0.8}>
-                <View style={styles.rideCardTop}>
-                  <Text style={styles.rideIcon}>{option.icon}</Text>
-                  <View style={styles.etaBadge}>
-                    <Text style={styles.etaText}>{option.eta}</Text>
-                  </View>
-                </View>
-                <Text style={styles.rideLabel}>{option.label}</Text>
-                <Text style={styles.rideDesc}>{option.desc}</Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-
-          {SAVED_PLACES.length > 0 && (
+          {/* Default mode: quick actions + places */}
+          {!destination && !pickupSelecting && (
             <>
+              <View style={styles.quickRow}>
+                <TouchableOpacity style={styles.quickBtn} activeOpacity={0.8}>
+                  <View style={[styles.quickIconBg, { backgroundColor: 'rgba(0,99,90,0.2)' }]}>
+                    <Text style={styles.quickIcon}>🕐</Text>
+                  </View>
+                  <Text style={styles.quickLabel}>Schedule{'\n'}a ride</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.quickBtn} activeOpacity={0.8}>
+                  <View style={[styles.quickIconBg, { backgroundColor: 'rgba(99,102,241,0.15)' }]}>
+                    <Text style={styles.quickIcon}>🔄</Text>
+                  </View>
+                  <Text style={styles.quickLabel}>Repeat{'\n'}last ride</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.quickBtn} activeOpacity={0.8}>
+                  <View style={[styles.quickIconBg, { backgroundColor: 'rgba(249,115,22,0.15)' }]}>
+                    <Text style={styles.quickIcon}>📍</Text>
+                  </View>
+                  <Text style={styles.quickLabel}>Set pickup{'\n'}on map</Text>
+                </TouchableOpacity>
+              </View>
+
               <Text style={styles.sectionTitle}>Saved places</Text>
               {SAVED_PLACES.map((item, index) => (
-                <TouchableOpacity key={index} style={styles.placeItem} activeOpacity={0.8}>
-                  <View
-                    style={[
-                      styles.placeIconCircle,
-                      { backgroundColor: 'rgba(0,99,90,0.15)' },
-                    ]}
-                  >
+                <TouchableOpacity
+                  key={index}
+                  style={styles.placeItem}
+                  activeOpacity={0.8}
+                  onPress={() => handleSelectPlace(item)}
+                >
+                  <View style={[styles.placeIconCircle, { backgroundColor: 'rgba(0,99,90,0.15)' }]}>
+                    <Text style={styles.placeIcon}>{item.icon}</Text>
+                  </View>
+                  <View style={styles.placeInfo}>
+                    <Text style={styles.placeLabel}>{item.label}</Text>
+                    <Text style={styles.placeAddress}>{item.address}</Text>
+                  </View>
+                  <Text style={styles.placeArrow}>›</Text>
+                </TouchableOpacity>
+              ))}
+
+              <Text style={styles.sectionTitle}>Recent</Text>
+              {RECENT_DESTINATIONS.map((item, index) => (
+                <TouchableOpacity
+                  key={index}
+                  style={styles.placeItem}
+                  activeOpacity={0.8}
+                  onPress={() => handleSelectPlace(item)}
+                >
+                  <View style={styles.placeIconCircle}>
                     <Text style={styles.placeIcon}>{item.icon}</Text>
                   </View>
                   <View style={styles.placeInfo}>
@@ -190,19 +413,51 @@ export default function ExploreScreen({ navigation }: ExploreScreenProps) {
             </>
           )}
 
-          <Text style={styles.sectionTitle}>Recent</Text>
-          {RECENT_DESTINATIONS.map((item, index) => (
-            <TouchableOpacity key={index} style={styles.placeItem} activeOpacity={0.8}>
-              <View style={styles.placeIconCircle}>
-                <Text style={styles.placeIcon}>{item.icon}</Text>
-              </View>
-              <View style={styles.placeInfo}>
-                <Text style={styles.placeLabel}>{item.label}</Text>
-                <Text style={styles.placeAddress}>{item.address}</Text>
-              </View>
-              <Text style={styles.placeArrow}>›</Text>
-            </TouchableOpacity>
-          ))}
+          {/* Route mode: ride options */}
+          {destination && !pickupSelecting && (
+            <>
+              <Text style={styles.sectionTitle}>Choose a ride</Text>
+              {RIDE_OPTIONS.map(option => (
+                <TouchableOpacity
+                  key={option.id}
+                  style={[
+                    styles.rideRow,
+                    selectedRide === option.id && styles.rideRowSelected,
+                  ]}
+                  activeOpacity={0.8}
+                  onPress={() => setSelectedRide(option.id)}
+                >
+                  <View style={styles.rideRowLeft}>
+                    <Text style={styles.rideRowIcon}>{option.icon}</Text>
+                    <View style={styles.rideRowInfo}>
+                      <View style={styles.rideRowTop}>
+                        <Text style={styles.rideRowLabel}>{option.label}</Text>
+                        <View style={styles.rideRowEta}>
+                          <Text style={styles.rideRowEtaText}>{option.eta}</Text>
+                        </View>
+                      </View>
+                      <Text style={styles.rideRowDesc}>{option.desc}</Text>
+                    </View>
+                  </View>
+                  <Text style={styles.rideRowPrice}>{option.price}</Text>
+                  <View style={[
+                    styles.rideRadio,
+                    selectedRide === option.id && styles.rideRadioSelected,
+                  ]}>
+                    {selectedRide === option.id && <View style={styles.rideRadioDot} />}
+                  </View>
+                </TouchableOpacity>
+              ))}
+
+              <TouchableOpacity
+                style={styles.setDestBtn}
+                activeOpacity={0.85}
+                onPress={handleClearDestination}
+              >
+                <Text style={styles.setDestBtnText}>Change destination</Text>
+              </TouchableOpacity>
+            </>
+          )}
 
           <View style={{ height: 20 }} />
         </ScrollView>
@@ -224,6 +479,72 @@ const styles = StyleSheet.create({
   map: {
     ...StyleSheet.absoluteFillObject,
   },
+  // Center pin
+  centerPinContainer: {
+    position: 'absolute',
+    top: '20%',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  centerPinWrapper: {
+    alignItems: 'center',
+  },
+  centerPin: {
+    width: 30,
+    height: 30,
+    borderRadius: 16,
+    backgroundColor: ORANGE,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 3,
+    borderColor: WHITE,
+    ...Platform.select({
+      ios: {
+        shadowColor: ORANGE,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.4,
+        shadowRadius: 10,
+      },
+      android: {
+        elevation: 10,
+      },
+    }),
+  },
+  centerPinDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: WHITE,
+  },
+  centerPinLine: {
+    width: 2,
+    height: 24,
+    backgroundColor: ORANGE,
+  },
+  centerPinShadow: {
+    width: 16,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: 'rgba(0,0,0,0.2)',
+    marginTop: 3,
+  },
+  // Pickup selecting hint
+  pickupHint: {
+    position: 'absolute',
+    top: Platform.OS === 'ios' ? 120 : 108,
+    alignSelf: 'center',
+    backgroundColor: 'rgba(15,23,42,0.85)',
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  pickupHintText: {
+    fontFamily: GlobalFonts.Inter.Medium,
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.8)',
+  },
+  // Top bar
   topBar: {
     position: 'absolute',
     top: 0,
@@ -254,6 +575,21 @@ const styles = StyleSheet.create({
   topBarIcon: {
     fontSize: 20,
   },
+  cancelBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(15,23,42,0.7)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.15)',
+  },
+  cancelBtnText: {
+    fontSize: 18,
+    color: WHITE,
+    fontFamily: GlobalFonts.Inter.Bold,
+  },
   profileBtn: {
     width: 44,
     height: 44,
@@ -269,6 +605,7 @@ const styles = StyleSheet.create({
     fontSize: 17,
     color: WHITE,
   },
+  // Bottom sheet
   bottomSheet: {
     position: 'absolute',
     bottom: 0,
@@ -280,7 +617,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 12,
     paddingBottom: 24,
-    maxHeight: '62%',
+    maxHeight: '55%',
     ...Platform.select({
       ios: {
         shadowColor: '#000',
@@ -301,56 +638,125 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     marginBottom: 16,
   },
-  searchBar: {
+  // Pickup / Destination input block
+  inputBlock: {
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    marginBottom: 20,
+  },
+  inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 15,
-    marginBottom: 20,
-    gap: 12,
+    paddingVertical: 14,
   },
-  searchDotWrap: {
-    width: 18,
-    height: 18,
+  inputDotCol: {
+    width: 24,
+    alignItems: 'center',
+  },
+  pickupDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: TEAL,
+  },
+  destDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: ORANGE,
+  },
+  inputField: {
+    flex: 1,
+    marginLeft: 8,
+  },
+  inputLabel: {
+    fontFamily: GlobalFonts.Inter.Medium,
+    fontSize: 10,
+    color: 'rgba(255,255,255,0.35)',
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    marginBottom: 2,
+  },
+  inputValue: {
+    fontFamily: GlobalFonts.Inter.SemiBold,
+    fontSize: 14,
+    color: WHITE,
+  },
+  inputPlaceholder: {
+    fontFamily: GlobalFonts.Inter.Medium,
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.4)',
+  },
+  inputChevron: {
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.3)',
+    marginLeft: 8,
+  },
+  destValueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  clearBtn: {
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.3)',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  // Dotted connector line
+  dottedCol: {
+    height: 24,
+    width: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  searchDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: ORANGE,
+  dottedLine: {
+    width: 2,
+    height: 24,
+    borderLeftWidth: 1.5,
+    borderLeftColor: 'rgba(255,255,255,0.2)',
+    borderStyle: 'dashed',
   },
-  searchDotPulse: {
-    position: 'absolute',
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: ORANGE,
+  // Pickup confirm block
+  pickupConfirmBlock: {
+    alignItems: 'center',
+    marginBottom: 16,
   },
-  searchInput: {
-    flex: 1,
-  },
-  searchPlaceholder: {
+  pickupConfirmCoords: {
     fontFamily: GlobalFonts.Inter.Medium,
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.5)',
+    marginBottom: 14,
+  },
+  pickupConfirmBtn: {
+    backgroundColor: ORANGE,
+    borderRadius: 16,
+    paddingVertical: 16,
+    paddingHorizontal: 60,
+    alignItems: 'center',
+    width: '100%',
+    ...Platform.select({
+      ios: {
+        shadowColor: ORANGE,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 10,
+      },
+      android: {
+        elevation: 6,
+      },
+    }),
+  },
+  pickupConfirmBtnText: {
+    fontFamily: GlobalFonts.Montserrat.Bold,
     fontSize: 15,
-    color: 'rgba(255,255,255,0.6)',
-  },
-  searchTimeBadge: {
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  searchTimeText: {
-    fontFamily: GlobalFonts.Inter.SemiBold,
-    fontSize: 12,
     color: WHITE,
+    letterSpacing: 0.3,
   },
+  // Quick actions
   quickRow: {
     flexDirection: 'row',
     gap: 10,
@@ -384,57 +790,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 15,
   },
+  // Sections
   sectionTitle: {
     fontFamily: GlobalFonts.Montserrat.SemiBold,
     fontSize: 15,
     color: 'rgba(255,255,255,0.6)',
     marginBottom: 12,
   },
-  rideScroll: {
-    marginBottom: 24,
-    marginHorizontal: -20,
-    paddingHorizontal: 20,
-  },
-  rideCard: {
-    width: (width - 80) / 3,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    borderRadius: 18,
-    padding: 14,
-    marginRight: 10,
-  },
-  rideCardTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 10,
-  },
-  rideIcon: {
-    fontSize: 26,
-  },
-  etaBadge: {
-    backgroundColor: 'rgba(249,115,22,0.15)',
-    borderRadius: 8,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-  },
-  etaText: {
-    fontFamily: GlobalFonts.Inter.SemiBold,
-    fontSize: 10,
-    color: ORANGE,
-  },
-  rideLabel: {
-    fontFamily: GlobalFonts.Inter.SemiBold,
-    fontSize: 13,
-    color: WHITE,
-    marginBottom: 2,
-  },
-  rideDesc: {
-    fontFamily: GlobalFonts.Inter.Regular,
-    fontSize: 11,
-    color: 'rgba(255,255,255,0.4)',
-  },
+  // Place items
   placeItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -473,5 +836,110 @@ const styles = StyleSheet.create({
     fontFamily: GlobalFonts.Inter.Bold,
     fontSize: 20,
     color: 'rgba(255,255,255,0.25)',
+  },
+  // Ride rows
+  rideRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 10,
+  },
+  rideRowSelected: {
+    backgroundColor: 'rgba(249,115,22,0.08)',
+    borderColor: 'rgba(249,115,22,0.3)',
+  },
+  rideRowLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    gap: 12,
+  },
+  rideRowIcon: {
+    fontSize: 28,
+  },
+  rideRowInfo: {
+    flex: 1,
+  },
+  rideRowTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 2,
+  },
+  rideRowLabel: {
+    fontFamily: GlobalFonts.Inter.SemiBold,
+    fontSize: 15,
+    color: WHITE,
+  },
+  rideRowEta: {
+    backgroundColor: 'rgba(249,115,22,0.15)',
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  rideRowEtaText: {
+    fontFamily: GlobalFonts.Inter.SemiBold,
+    fontSize: 10,
+    color: ORANGE,
+  },
+  rideRowDesc: {
+    fontFamily: GlobalFonts.Inter.Regular,
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.4)',
+  },
+  rideRowPrice: {
+    fontFamily: GlobalFonts.Montserrat.Bold,
+    fontSize: 14,
+    color: WHITE,
+    marginRight: 12,
+  },
+  rideRadio: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rideRadioSelected: {
+    borderColor: ORANGE,
+    backgroundColor: 'rgba(249,115,22,0.15)',
+  },
+  rideRadioDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: ORANGE,
+  },
+  // Buttons
+  setDestBtn: {
+    backgroundColor: ORANGE,
+    borderRadius: 16,
+    paddingVertical: 16,
+    alignItems: 'center',
+    marginTop: 8,
+    marginBottom: 10,
+    ...Platform.select({
+      ios: {
+        shadowColor: ORANGE,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 10,
+      },
+      android: {
+        elevation: 6,
+      },
+    }),
+  },
+  setDestBtnText: {
+    fontFamily: GlobalFonts.Montserrat.Bold,
+    fontSize: 15,
+    color: WHITE,
+    letterSpacing: 0.3,
   },
 });
