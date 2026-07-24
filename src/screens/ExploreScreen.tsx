@@ -96,8 +96,28 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const routeFade = useRef(new Animated.Value(0)).current;
   const mapRef = useRef<MapView>(null);
   const cameraRef = useRef<any>(null);
+  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Handle location picker result (destination only)
+  // Get current device location on mount
+  useEffect(() => {
+    const geo = (global as any).navigator?.geolocation;
+    if (!geo) return;
+    const watchId = geo.watchPosition(
+      (pos: any) => {
+        const coord: [number, number] = [pos.coords.longitude, pos.coords.latitude];
+        setPickupCoord(coord);
+        reverseGeocode(coord).then(setPickupLabel);
+      },
+      (err: any) => {
+        console.warn('Location error:', err);
+        // Fallback to Gilgit if location unavailable
+        setPickupCoord(GILGIT_COORDS);
+        setPickupLabel('Gilgit (approx.)');
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 },
+    );
+    return () => geo.clearWatch(watchId);
+  }, []);
   useEffect(() => {
     if (route?.params?.selectedCoordinate && route?.params?.pickerMode === 'destination') {
       const coord = route.params.selectedCoordinate as [number, number];
@@ -130,6 +150,13 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     pulse.start();
     return () => pulse.stop();
   }, [pulseAnim]);
+
+  // Cleanup debounce timer
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (destination) {
@@ -193,7 +220,11 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
       if (center) {
         const coord = center as [number, number];
         setPickupCoord(coord);
-        reverseGeocode(coord).then(setPickupLabel);
+        // Debounce reverse geocoding - only call when user stops dragging
+        if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = setTimeout(() => {
+          reverseGeocode(coord).then(setPickupLabel);
+        }, 500);
       }
     } catch (e) {
       // silent
