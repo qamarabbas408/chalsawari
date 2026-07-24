@@ -114,6 +114,7 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
           <View style={styles.pin}>
             <View style={styles.pinDot} />
           </View>
+          <View style={styles.pinLine} />
           <View style={styles.pinShadow} />
         </Animated.View>
       </View>
@@ -182,9 +183,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   pin: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 30,
+    height: 30,
+    borderRadius: 16,
     backgroundColor: ORANGE,
     alignItems: 'center',
     justifyContent: 'center',
@@ -198,22 +199,27 @@ const styles = StyleSheet.create({
         shadowRadius: 10,
       },
       android: {
-        elevation: 12,
+        elevation: 10,
       },
     }),
   },
   pinDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
     backgroundColor: WHITE,
   },
+  pinLine: {
+    width: 2,
+    height: 24,
+    backgroundColor: ORANGE,
+  },
   pinShadow: {
-    width: 20,
-    height: 6,
+    width: 16,
+    height: 5,
     borderRadius: 3,
-    backgroundColor: 'rgba(0,0,0,0.25)',
-    marginTop: 4,
+    backgroundColor: 'rgba(0,0,0,0.2)',
+    marginTop: 3,
   },
   dragHint: {
     position: 'absolute',
