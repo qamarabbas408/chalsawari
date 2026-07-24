@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -7,11 +7,13 @@ import {
   ScrollView,
   Dimensions,
   Platform,
+  Animated,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import GlobalFonts from '../styles/GlobalFonts';
 import AppColors from '../styles/AppColors';
+import Sidebar from '../components/Sidebar';
 
 const { width } = Dimensions.get('window');
 const ORANGE = '#f97316';
@@ -36,8 +38,29 @@ const RECENT_DESTINATIONS = [
   { icon: '🏥', label: 'Aga Khan Hospital', address: 'Stadium Road, Saddar' },
 ];
 
-export default function ExploreScreen() {
+export default function ExploreScreen({ navigation }: any) {
   const insets = useSafeAreaInsets();
+  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const [sidebarVisible, setSidebarVisible] = useState(false);
+
+  useEffect(() => {
+    const pulse = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 1.6,
+          duration: 800,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 1,
+          duration: 800,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    pulse.start();
+    return () => pulse.stop();
+  }, [pulseAnim]);
 
   return (
     <LinearGradient
@@ -54,13 +77,16 @@ export default function ExploreScreen() {
             <Text style={styles.greeting}>Good evening 👋</Text>
             <Text style={styles.title}>Where to?</Text>
           </View>
-          <TouchableOpacity style={styles.profileBtn} activeOpacity={0.7}>
+          <TouchableOpacity style={styles.profileBtn} activeOpacity={0.7} onPress={() => setSidebarVisible(true)}>
             <Text style={styles.profileInitial}>Q</Text>
           </TouchableOpacity>
         </View>
 
-        <TouchableOpacity style={styles.searchBar} activeOpacity={0.85}>
-          <View style={styles.searchDot} />
+        <TouchableOpacity style={styles.searchBar} activeOpacity={0.85} onPress={() => navigation.navigate('Search')}>
+          <View style={styles.searchDotWrap}>
+            <Animated.View style={[styles.searchDotPulse, { transform: [{ scale: pulseAnim }], opacity: pulseAnim.interpolate({ inputRange: [1, 1.6], outputRange: [0.4, 0] }) }]} />
+            <View style={styles.searchDot} />
+          </View>
           <View style={styles.searchInput}>
             <Text style={styles.searchPlaceholder}>Search destination...</Text>
           </View>
@@ -137,6 +163,12 @@ export default function ExploreScreen() {
 
         <View style={{ height: 40 }} />
       </ScrollView>
+
+      <Sidebar
+        isVisible={sidebarVisible}
+        onClose={() => setSidebarVisible(false)}
+        onNavigate={(screen) => console.log('Navigate to:', screen)}
+      />
     </LinearGradient>
   );
 }
@@ -191,7 +223,21 @@ const styles = StyleSheet.create({
     marginBottom: 24,
     gap: 12,
   },
+  searchDotWrap: {
+    width: 18,
+    height: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
   searchDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: ORANGE,
+  },
+  searchDotPulse: {
+    position: 'absolute',
     width: 10,
     height: 10,
     borderRadius: 5,
