@@ -98,12 +98,17 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
         onRegionDidChange={handleMapRegionChange}
         onRegionWillChange={() => setIsDragging(true)}
         onDidFinishLoadingMap={() => setIsDragging(false)}
+        zoomEnabled
+        scrollEnabled
+        pitchEnabled
+        rotateEnabled
       >
         <Camera
           ref={cameraRef}
-          zoomLevel={15}
-          centerCoordinate={centerCoord}
-          animationMode="none"
+          defaultSettings={{
+            zoomLevel: 15,
+            centerCoordinate: centerCoord,
+          }}
         />
         <UserLocation visible />
       </MapView>

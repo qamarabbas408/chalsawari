@@ -13,6 +13,7 @@ import { MapView, Camera, UserLocation, ShapeSource, LineLayer, PointAnnotation 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import GlobalFonts from '../styles/GlobalFonts';
 import Sidebar from '../components/Sidebar';
+import { reverseGeocode } from '../utils/AppUtils';
 
 const { width } = Dimensions.get('window');
 const ORANGE = '#f97316';
@@ -74,8 +75,6 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const [sidebarVisible, setSidebarVisible] = useState(false);
   const [pickupCoord, setPickupCoord] = useState<[number, number]>(GILGIT_COORDS);
   const [pickupLabel, setPickupLabel] = useState('Current location');
-  const [pickupSelecting, setPickupSelecting] = useState(false);
-  const [pendingPickupCoord, setPendingPickupCoord] = useState<[number, number]>(GILGIT_COORDS);
   const [destination, setDestination] = useState<{ name: string; address: string; coordinate: [number, number]; icon: string } | null>(null);
   const [selectedRide, setSelectedRide] = useState<string | null>(null);
   const routeFade = useRef(new Animated.Value(0)).current;
@@ -86,12 +85,13 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   useEffect(() => {
     if (route?.params?.selectedCoordinate && route?.params?.pickerMode === 'destination') {
       const coord = route.params.selectedCoordinate as [number, number];
-      const label = route.params.selectedLabel as string | undefined;
-      setDestination({
-        name: label || 'Custom location',
-        address: label || `${coord[1].toFixed(4)}, ${coord[0].toFixed(4)}`,
-        coordinate: coord,
-        icon: '📍',
+      reverseGeocode(coord).then((name) => {
+        setDestination({
+          name,
+          address: name,
+          coordinate: coord,
+          icon: '📍',
+        });
       });
     }
   }, [route?.params?.selectedCoordinate, route?.params?.pickerMode, route?.params?.selectedLabel]);
@@ -144,33 +144,19 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     }
   }, [destination, routeFade, pickupCoord]);
 
-  const handlePickupInputPress = useCallback(() => {
-    setPendingPickupCoord(pickupCoord);
-    setPickupSelecting(true);
-  }, [pickupCoord]);
-
-  const handleConfirmPickup = useCallback(() => {
-    setPickupCoord(pendingPickupCoord);
-    setPickupLabel(`${pendingPickupCoord[1].toFixed(4)}, ${pendingPickupCoord[0].toFixed(4)}`);
-    setPickupSelecting(false);
-  }, [pendingPickupCoord]);
-
-  const handleCancelPickup = useCallback(() => {
-    setPendingPickupCoord(pickupCoord);
-    setPickupSelecting(false);
-  }, [pickupCoord]);
-
   const handleMapCameraChanged = useCallback(async () => {
-    if (!pickupSelecting || !mapRef.current) return;
+    if (destination || !mapRef.current) return;
     try {
       const center = await mapRef.current.getCenter();
       if (center) {
-        setPendingPickupCoord(center as [number, number]);
+        const coord = center as [number, number];
+        setPickupCoord(coord);
+        reverseGeocode(coord).then(setPickupLabel);
       }
     } catch (e) {
       // silent
     }
-  }, [pickupSelecting]);
+  }, [destination]);
 
   const handleSelectPlace = useCallback((place: { label: string; address: string; coordinate: [number, number]; icon: string }) => {
     setDestination({
@@ -216,24 +202,16 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           pitchEnabled
           rotateEnabled
         >
-          <Camera
-            ref={cameraRef}
-            zoomLevel={destination && !pickupSelecting ? 13 : 14}
-            centerCoordinate={
-              pickupSelecting
-                ? pendingPickupCoord
-                : destination
-                  ? [
-                      (pickupCoord[0] + destination.coordinate[0]) / 2,
-                      (pickupCoord[1] + destination.coordinate[1]) / 2,
-                    ]
-                  : pickupCoord
-            }
-            animationDuration={800}
-          />
-          <UserLocation visible={!pickupSelecting} />
+        <Camera
+          ref={cameraRef}
+          defaultSettings={{
+            zoomLevel: 14,
+            centerCoordinate: pickupCoord,
+          }}
+        />
+          <UserLocation visible />
 
-          {destination && !pickupSelecting && routeGeoJSON && (
+          {destination && routeGeoJSON && (
             <ShapeSource id="route-source" shape={routeGeoJSON}>
               <LineLayer
                 id="route-line"
@@ -248,7 +226,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           )}
 
           {/* Pickup marker A — pinned at actual coordinate */}
-          {destination && !pickupSelecting && (
+          {destination && (
             <PointAnnotation id="pickup-marker" coordinate={pickupCoord}>
               <View style={styles.mapPin}>
                 <View style={styles.mapPinCircle}>
@@ -261,7 +239,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           )}
 
           {/* Destination marker B — pinned at actual coordinate */}
-          {destination && !pickupSelecting && (
+          {destination && (
             <PointAnnotation id="dest-marker" coordinate={destination.coordinate}>
               <View style={styles.mapPin}>
                 <View style={[styles.mapPinCircle, { backgroundColor: TEAL }]}>
@@ -274,7 +252,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           )}
         </MapView>
 
-        {/* Floating center pin — only when no destination */}
+        {/* Floating center pin — visible only when no destination (pickup via map drag) */}
         {!destination && (
           <View style={styles.centerPinContainer} pointerEvents="none">
             <View style={styles.centerPinWrapper}>
@@ -290,23 +268,13 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
         {/* Top bar */}
         <View style={styles.topBar}>
           <View style={styles.topBarLeft}>
-            {pickupSelecting ? (
-              <TouchableOpacity
-                style={styles.cancelBtn}
-                activeOpacity={0.7}
-                onPress={handleCancelPickup}
-              >
-                <Text style={styles.cancelBtnText}>✕</Text>
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity
-                style={styles.profileBtn}
-                activeOpacity={0.7}
-                onPress={() => setSidebarVisible(true)}
-              >
-                <Text style={styles.profileInitial}>Q</Text>
-              </TouchableOpacity>
-            )}
+            <TouchableOpacity
+              style={styles.profileBtn}
+              activeOpacity={0.7}
+              onPress={() => setSidebarVisible(true)}
+            >
+              <Text style={styles.profileInitial}>Q</Text>
+            </TouchableOpacity>
           </View>
           <TouchableOpacity style={styles.topBarRight} activeOpacity={0.7}>
             <Text style={styles.topBarIcon}>🔔</Text>
@@ -318,49 +286,30 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
       <View style={styles.bottomSheet}>
         <View style={styles.sheetHandle} />
 
-        {/* Pickup / Destination input block — always visible */}
-        <View style={[styles.inputBlock, pickupSelecting && styles.inputBlockActive]}>
-          {/* Pickup input */}
-          <TouchableOpacity
-            style={[styles.inputRow, pickupSelecting && styles.inputRowActive]}
-            activeOpacity={0.85}
-            onPress={handlePickupInputPress}
-          >
+        {/* Pickup / Destination input block */}
+        <View style={styles.inputBlock}>
+          {/* Pickup input — read-only, reflects center pin position */}
+          <View style={styles.inputRow}>
             <View style={styles.inputDotCol}>
-              <View style={[styles.pickupDot, pickupSelecting && styles.pickupDotActive]} />
+              <View style={styles.pickupDot} />
             </View>
             <View style={styles.inputField}>
               <Text style={styles.inputLabel}>Pickup</Text>
-              <Text style={[styles.inputValue, pickupSelecting && styles.inputValueActive]} numberOfLines={1}>
-                {pickupSelecting
-                  ? `${pendingPickupCoord[1].toFixed(5)}, ${pendingPickupCoord[0].toFixed(5)}`
-                  : pickupLabel}
-              </Text>
+              <Text style={styles.inputValue} numberOfLines={1}>{pickupLabel}</Text>
             </View>
-            {pickupSelecting ? (
-              <TouchableOpacity onPress={handleCancelPickup} activeOpacity={0.7}>
-                <Text style={styles.clearBtn}>✕</Text>
-              </TouchableOpacity>
-            ) : (
-              <Text style={styles.inputChevron}>⌄</Text>
-            )}
-          </TouchableOpacity>
+            <Text style={styles.inputChevron}>⌄</Text>
+          </View>
 
           {/* Dotted connector line */}
           <View style={styles.dottedCol}>
-            <View style={[styles.dottedLine, pickupSelecting && styles.dottedLineActive]} />
+            <View style={styles.dottedLine} />
           </View>
 
           {/* Destination input */}
           <TouchableOpacity
             style={styles.inputRow}
             activeOpacity={0.85}
-            onPress={() => {
-              if (pickupSelecting) {
-                handleConfirmPickup();
-              }
-              navigation.navigate('LocationPicker', { mode: 'destination' });
-            }}
+            onPress={() => navigation.navigate('LocationPicker', { mode: 'destination' })}
           >
             <View style={styles.inputDotCol}>
               <View style={styles.destDot} />
@@ -381,23 +330,12 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           </TouchableOpacity>
         </View>
 
-        {/* Pickup selecting mode — confirm bar inside sheet */}
-        {pickupSelecting && (
-          <TouchableOpacity
-            style={styles.pickupConfirmBtn}
-            activeOpacity={0.85}
-            onPress={handleConfirmPickup}
-          >
-            <Text style={styles.pickupConfirmBtnText}>Confirm pickup</Text>
-          </TouchableOpacity>
-        )}
-
         <ScrollView
           showsVerticalScrollIndicator={false}
           bounces={false}
         >
           {/* Default mode: quick actions + places */}
-          {!destination && !pickupSelecting && (
+          {!destination && (
             <>
               <View style={styles.quickRow}>
                 <TouchableOpacity style={styles.quickBtn} activeOpacity={0.8}>
@@ -461,7 +399,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           )}
 
           {/* Route mode: ride options */}
-          {destination && !pickupSelecting && (
+          {destination && (
             <>
               <Text style={styles.sectionTitle}>Choose a ride</Text>
               {RIDE_OPTIONS.map(option => (
@@ -656,21 +594,6 @@ const styles = StyleSheet.create({
   topBarIcon: {
     fontSize: 20,
   },
-  cancelBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(15,23,42,0.7)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
-  },
-  cancelBtnText: {
-    fontSize: 18,
-    color: WHITE,
-    fontFamily: GlobalFonts.Inter.Bold,
-  },
   profileBtn: {
     width: 44,
     height: 44,
@@ -726,17 +649,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     marginBottom: 20,
   },
-  inputBlockActive: {
-    borderColor: 'rgba(249,115,22,0.4)',
-    backgroundColor: 'rgba(249,115,22,0.04)',
-  },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 14,
-  },
-  inputRowActive: {
-    // highlight pickup row when selecting
   },
   inputDotCol: {
     width: 24,
@@ -747,9 +663,6 @@ const styles = StyleSheet.create({
     height: 10,
     borderRadius: 5,
     backgroundColor: TEAL,
-  },
-  pickupDotActive: {
-    backgroundColor: ORANGE,
   },
   destDot: {
     width: 10,
@@ -773,9 +686,6 @@ const styles = StyleSheet.create({
     fontFamily: GlobalFonts.Inter.SemiBold,
     fontSize: 14,
     color: WHITE,
-  },
-  inputValueActive: {
-    color: ORANGE,
   },
   inputPlaceholder: {
     fontFamily: GlobalFonts.Inter.Medium,
@@ -811,34 +721,6 @@ const styles = StyleSheet.create({
     borderLeftWidth: 1.5,
     borderLeftColor: 'rgba(255,255,255,0.2)',
     borderStyle: 'dashed',
-  },
-  dottedLineActive: {
-    borderLeftColor: 'rgba(249,115,22,0.4)',
-  },
-  // Pickup confirm button (in-sheet)
-  pickupConfirmBtn: {
-    backgroundColor: ORANGE,
-    borderRadius: 16,
-    paddingVertical: 16,
-    alignItems: 'center',
-    marginBottom: 16,
-    ...Platform.select({
-      ios: {
-        shadowColor: ORANGE,
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 10,
-      },
-      android: {
-        elevation: 6,
-      },
-    }),
-  },
-  pickupConfirmBtnText: {
-    fontFamily: GlobalFonts.Montserrat.Bold,
-    fontSize: 15,
-    color: WHITE,
-    letterSpacing: 0.3,
   },
   // Quick actions
   quickRow: {
