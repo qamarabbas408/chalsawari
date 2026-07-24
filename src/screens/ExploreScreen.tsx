@@ -204,114 +204,117 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
 
   return (
     <View style={styles.container}>
-      <MapView
-        ref={mapRef}
-        style={styles.map}
-        styleURL="mapbox://styles/mapbox/dark-v11"
-        onCameraChanged={handleMapCameraChanged}
-        zoomEnabled
-        scrollEnabled
-        pitchEnabled
-        rotateEnabled
-      >
-        <Camera
-          ref={cameraRef}
-          zoomLevel={destination && !pickupSelecting ? 13 : 14}
-          centerCoordinate={
-            pickupSelecting
-              ? pendingPickupCoord
-              : destination
-                ? [
-                    (pickupCoord[0] + destination.coordinate[0]) / 2,
-                    (pickupCoord[1] + destination.coordinate[1]) / 2,
-                  ]
-                : pickupCoord
-          }
-          animationDuration={800}
-        />
-        <UserLocation visible={!pickupSelecting} />
+      {/* Map area — top 60% */}
+      <View style={styles.mapArea}>
+        <MapView
+          ref={mapRef}
+          style={styles.map}
+          styleURL="mapbox://styles/mapbox/dark-v11"
+          onCameraChanged={handleMapCameraChanged}
+          zoomEnabled
+          scrollEnabled
+          pitchEnabled
+          rotateEnabled
+        >
+          <Camera
+            ref={cameraRef}
+            zoomLevel={destination && !pickupSelecting ? 13 : 14}
+            centerCoordinate={
+              pickupSelecting
+                ? pendingPickupCoord
+                : destination
+                  ? [
+                      (pickupCoord[0] + destination.coordinate[0]) / 2,
+                      (pickupCoord[1] + destination.coordinate[1]) / 2,
+                    ]
+                  : pickupCoord
+            }
+            animationDuration={800}
+          />
+          <UserLocation visible={!pickupSelecting} />
 
-        {destination && !pickupSelecting && routeGeoJSON && (
-          <ShapeSource id="route-source" shape={routeGeoJSON}>
-            <LineLayer
-              id="route-line"
-              style={{
-                lineColor: ORANGE,
-                lineWidth: 4,
-                lineCap: 'round',
-                lineJoin: 'round',
-              }}
-            />
-          </ShapeSource>
-        )}
-
-        {/* Pickup marker A — pinned at actual coordinate */}
-        {destination && !pickupSelecting && (
-          <PointAnnotation id="pickup-marker" coordinate={pickupCoord}>
-            <View style={styles.mapPin}>
-              <View style={styles.mapPinCircle}>
-                <Text style={styles.mapPinLabel}>A</Text>
-              </View>
-              <View style={styles.mapPinLine} />
-              <View style={styles.mapPinShadow} />
-            </View>
-          </PointAnnotation>
-        )}
-
-        {/* Destination marker B — pinned at actual coordinate */}
-        {destination && !pickupSelecting && (
-          <PointAnnotation id="dest-marker" coordinate={destination.coordinate}>
-            <View style={styles.mapPin}>
-              <View style={[styles.mapPinCircle, { backgroundColor: TEAL }]}>
-                <Text style={styles.mapPinLabel}>B</Text>
-              </View>
-              <View style={[styles.mapPinLine, { backgroundColor: TEAL }]} />
-              <View style={styles.mapPinShadow} />
-            </View>
-          </PointAnnotation>
-        )}
-      </MapView>
-
-      {/* Floating center pin — only when no destination (pickup selecting or default) */}
-      {!destination && (
-        <View style={styles.centerPinContainer} pointerEvents="none">
-          <View style={styles.centerPinWrapper}>
-            <View style={styles.centerPin}>
-              <View style={styles.centerPinDot} />
-            </View>
-            <View style={styles.centerPinLine} />
-            <View style={styles.centerPinShadow} />
-          </View>
-        </View>
-      )}
-
-      {/* Top bar */}
-      <View style={styles.topBar}>
-        <View style={styles.topBarLeft}>
-          {pickupSelecting ? (
-            <TouchableOpacity
-              style={styles.cancelBtn}
-              activeOpacity={0.7}
-              onPress={handleCancelPickup}
-            >
-              <Text style={styles.cancelBtnText}>✕</Text>
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity
-              style={styles.profileBtn}
-              activeOpacity={0.7}
-              onPress={() => setSidebarVisible(true)}
-            >
-              <Text style={styles.profileInitial}>Q</Text>
-            </TouchableOpacity>
+          {destination && !pickupSelecting && routeGeoJSON && (
+            <ShapeSource id="route-source" shape={routeGeoJSON}>
+              <LineLayer
+                id="route-line"
+                style={{
+                  lineColor: ORANGE,
+                  lineWidth: 4,
+                  lineCap: 'round',
+                  lineJoin: 'round',
+                }}
+              />
+            </ShapeSource>
           )}
+
+          {/* Pickup marker A — pinned at actual coordinate */}
+          {destination && !pickupSelecting && (
+            <PointAnnotation id="pickup-marker" coordinate={pickupCoord}>
+              <View style={styles.mapPin}>
+                <View style={styles.mapPinCircle}>
+                  <Text style={styles.mapPinLabel}>A</Text>
+                </View>
+                <View style={styles.mapPinLine} />
+                <View style={styles.mapPinShadow} />
+              </View>
+            </PointAnnotation>
+          )}
+
+          {/* Destination marker B — pinned at actual coordinate */}
+          {destination && !pickupSelecting && (
+            <PointAnnotation id="dest-marker" coordinate={destination.coordinate}>
+              <View style={styles.mapPin}>
+                <View style={[styles.mapPinCircle, { backgroundColor: TEAL }]}>
+                  <Text style={styles.mapPinLabel}>B</Text>
+                </View>
+                <View style={[styles.mapPinLine, { backgroundColor: TEAL }]} />
+                <View style={styles.mapPinShadow} />
+              </View>
+            </PointAnnotation>
+          )}
+        </MapView>
+
+        {/* Floating center pin — only when no destination */}
+        {!destination && (
+          <View style={styles.centerPinContainer} pointerEvents="none">
+            <View style={styles.centerPinWrapper}>
+              <View style={styles.centerPin}>
+                <View style={styles.centerPinDot} />
+              </View>
+              <View style={styles.centerPinLine} />
+              <View style={styles.centerPinShadow} />
+            </View>
+          </View>
+        )}
+
+        {/* Top bar */}
+        <View style={styles.topBar}>
+          <View style={styles.topBarLeft}>
+            {pickupSelecting ? (
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                activeOpacity={0.7}
+                onPress={handleCancelPickup}
+              >
+                <Text style={styles.cancelBtnText}>✕</Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                style={styles.profileBtn}
+                activeOpacity={0.7}
+                onPress={() => setSidebarVisible(true)}
+              >
+                <Text style={styles.profileInitial}>Q</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+          <TouchableOpacity style={styles.topBarRight} activeOpacity={0.7}>
+            <Text style={styles.topBarIcon}>🔔</Text>
+          </TouchableOpacity>
         </View>
-        <TouchableOpacity style={styles.topBarRight} activeOpacity={0.7}>
-          <Text style={styles.topBarIcon}>🔔</Text>
-        </TouchableOpacity>
       </View>
 
-      {/* Bottom sheet */}
+      {/* Bottom sheet — bottom 40% */}
       <View style={styles.bottomSheet}>
         <View style={styles.sheetHandle} />
 
@@ -520,16 +523,22 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+  mapArea: {
+    flex: 1,
+    position: 'relative',
+  },
   map: {
     ...StyleSheet.absoluteFillObject,
   },
   // Center pin
   centerPinContainer: {
     position: 'absolute',
-    top: '20%',
+    top: 0,
     left: 0,
     right: 0,
+    bottom: 0,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   centerPinWrapper: {
     alignItems: 'center',
@@ -679,17 +688,15 @@ const styles = StyleSheet.create({
   },
   // Bottom sheet
   bottomSheet: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
+    flex: 1,
+    marginTop: -32,
     backgroundColor: '#0f172a',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: 20,
     paddingTop: 12,
     paddingBottom: 24,
-    maxHeight: '55%',
+    zIndex: 5,
     ...Platform.select({
       ios: {
         shadowColor: '#000',
