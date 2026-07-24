@@ -92,6 +92,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const [destination, setDestination] = useState<{ name: string; address: string; coordinate: [number, number]; icon: string } | null>(null);
   const [selectedRide, setSelectedRide] = useState<string | null>(null);
   const [routeInfo, setRouteInfo] = useState<{ distance: number; duration: number } | null>(null);
+  const [routeGeometry, setRouteGeometry] = useState<[number, number][] | null>(null);
   const routeFade = useRef(new Animated.Value(0)).current;
   const mapRef = useRef<MapView>(null);
   const cameraRef = useRef<any>(null);
@@ -159,23 +160,30 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     }
   }, [destination, routeFade, pickupCoord]);
 
-  // Fetch driving distance & duration when pickup or destination changes
+  // Fetch driving route when pickup or destination changes
   useEffect(() => {
     if (!destination) {
       setRouteInfo(null);
+      setRouteGeometry(null);
       return;
     }
     const token = 'MAPBOX_TOKEN_REMOVED';
-    const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${pickupCoord[0]},${pickupCoord[1]};${destination.coordinate[0]},${destination.coordinate[1]}?access_token=${token}`;
+    const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${pickupCoord[0]},${pickupCoord[1]};${destination.coordinate[0]},${destination.coordinate[1]}?access_token=${token}&geometries=geojson&overview=full`;
     fetch(url)
       .then(res => res.json())
       .then(data => {
         const route = data.routes?.[0];
         if (route) {
           setRouteInfo({ distance: route.distance, duration: route.duration });
+          if (route.geometry?.coordinates) {
+            setRouteGeometry(route.geometry.coordinates);
+          }
         }
       })
-      .catch(() => setRouteInfo(null));
+      .catch(() => {
+        setRouteInfo(null);
+        setRouteGeometry(null);
+      });
   }, [pickupCoord, destination]);
 
   const handleMapCameraChanged = useCallback(async () => {
@@ -223,7 +231,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     } catch {}
   }, []);
 
-  const routeGeoJSON = destination
+  const routeGeoJSON = destination && routeGeometry
     ? {
         type: 'FeatureCollection' as const,
         features: [
@@ -232,7 +240,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
             properties: {},
             geometry: {
               type: 'LineString' as const,
-              coordinates: computeCurve(pickupCoord, destination.coordinate),
+              coordinates: routeGeometry,
             },
           },
         ],

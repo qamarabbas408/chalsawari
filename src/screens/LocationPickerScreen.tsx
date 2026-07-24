@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -89,6 +89,22 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
     });
   };
 
+  const handleZoomIn = useCallback(async () => {
+    if (!mapRef.current) return;
+    try {
+      const zoom = await mapRef.current.getZoom();
+      cameraRef.current?.setCamera({ zoomLevel: Math.min(zoom + 1, 20), animationDuration: 300 });
+    } catch {}
+  }, []);
+
+  const handleZoomOut = useCallback(async () => {
+    if (!mapRef.current) return;
+    try {
+      const zoom = await mapRef.current.getZoom();
+      cameraRef.current?.setCamera({ zoomLevel: Math.max(zoom - 1, 2), animationDuration: 300 });
+    } catch {}
+  }, []);
+
   return (
     <View style={styles.container}>
       <MapView
@@ -122,6 +138,17 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
           <View style={styles.pinLine} />
           <View style={styles.pinShadow} />
         </Animated.View>
+      </View>
+
+      {/* Zoom controls */}
+      <View style={styles.zoomControls}>
+        <TouchableOpacity style={styles.zoomBtn} activeOpacity={0.7} onPress={handleZoomIn}>
+          <Text style={styles.zoomBtnText}>+</Text>
+        </TouchableOpacity>
+        <View style={styles.zoomDivider} />
+        <TouchableOpacity style={styles.zoomBtn} activeOpacity={0.7} onPress={handleZoomOut}>
+          <Text style={styles.zoomBtnText}>−</Text>
+        </TouchableOpacity>
       </View>
 
       {/* Drag hint */}
@@ -290,6 +317,44 @@ const styles = StyleSheet.create({
     fontFamily: GlobalFonts.Inter.Medium,
     fontSize: 12,
     color: 'rgba(255,255,255,0.6)',
+  },
+  zoomControls: {
+    position: 'absolute',
+    right: 16,
+    bottom: 116,
+    backgroundColor: 'rgba(15,23,42,0.8)',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    overflow: 'hidden',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.3,
+        shadowRadius: 6,
+      },
+      android: {
+        elevation: 6,
+      },
+    }),
+  },
+  zoomBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  zoomBtnText: {
+    fontSize: 22,
+    color: WHITE,
+    fontFamily: GlobalFonts.Inter.SemiBold,
+    lineHeight: 24,
+  },
+  zoomDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    marginHorizontal: 6,
   },
   bottomBar: {
     position: 'absolute',
