@@ -64,6 +64,20 @@ function computeCurve(
   return points;
 }
 
+function formatDistance(meters: number): string {
+  if (meters < 1000) return `${Math.round(meters)} m`;
+  return `${(meters / 1000).toFixed(1)} km`;
+}
+
+function formatDuration(seconds: number): string {
+  const mins = Math.round(seconds / 60);
+  if (mins < 1) return '1 min';
+  if (mins < 60) return `${mins} min`;
+  const hrs = Math.floor(mins / 60);
+  const remainMins = mins % 60;
+  return remainMins > 0 ? `${hrs}h ${remainMins}m` : `${hrs}h`;
+}
+
 interface ExploreScreenProps {
   navigation: any;
   route?: any;
@@ -77,6 +91,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const [pickupLabel, setPickupLabel] = useState('Current location');
   const [destination, setDestination] = useState<{ name: string; address: string; coordinate: [number, number]; icon: string } | null>(null);
   const [selectedRide, setSelectedRide] = useState<string | null>(null);
+  const [routeInfo, setRouteInfo] = useState<{ distance: number; duration: number } | null>(null);
   const routeFade = useRef(new Animated.Value(0)).current;
   const mapRef = useRef<MapView>(null);
   const cameraRef = useRef<any>(null);
@@ -144,6 +159,25 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     }
   }, [destination, routeFade, pickupCoord]);
 
+  // Fetch driving distance & duration when pickup or destination changes
+  useEffect(() => {
+    if (!destination) {
+      setRouteInfo(null);
+      return;
+    }
+    const token = 'MAPBOX_TOKEN_REMOVED';
+    const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${pickupCoord[0]},${pickupCoord[1]};${destination.coordinate[0]},${destination.coordinate[1]}?access_token=${token}`;
+    fetch(url)
+      .then(res => res.json())
+      .then(data => {
+        const route = data.routes?.[0];
+        if (route) {
+          setRouteInfo({ distance: route.distance, duration: route.duration });
+        }
+      })
+      .catch(() => setRouteInfo(null));
+  }, [pickupCoord, destination]);
+
   const handleMapCameraChanged = useCallback(async () => {
     if (destination || !mapRef.current) return;
     try {
@@ -170,6 +204,23 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const handleClearDestination = useCallback(() => {
     setDestination(null);
     setSelectedRide(null);
+    setRouteInfo(null);
+  }, []);
+
+  const handleZoomIn = useCallback(async () => {
+    if (!mapRef.current) return;
+    try {
+      const zoom = await mapRef.current.getZoom();
+      cameraRef.current?.setCamera({ zoomLevel: Math.min(zoom + 1, 20), animationDuration: 300 });
+    } catch {}
+  }, []);
+
+  const handleZoomOut = useCallback(async () => {
+    if (!mapRef.current) return;
+    try {
+      const zoom = await mapRef.current.getZoom();
+      cameraRef.current?.setCamera({ zoomLevel: Math.max(zoom - 1, 2), animationDuration: 300 });
+    } catch {}
   }, []);
 
   const routeGeoJSON = destination
@@ -230,7 +281,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
             <PointAnnotation id="pickup-marker" coordinate={pickupCoord}>
               <View style={styles.mapPin}>
                 <View style={styles.mapPinCircle}>
-                  <Text style={styles.mapPinLabel}>A</Text>
+                  <View style={styles.mapPinDot} />
                 </View>
                 <View style={styles.mapPinLine} />
                 <View style={styles.mapPinShadow} />
@@ -243,7 +294,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
             <PointAnnotation id="dest-marker" coordinate={destination.coordinate}>
               <View style={styles.mapPin}>
                 <View style={[styles.mapPinCircle, { backgroundColor: TEAL }]}>
-                  <Text style={styles.mapPinLabel}>B</Text>
+                  <View style={styles.mapPinDot} />
                 </View>
                 <View style={[styles.mapPinLine, { backgroundColor: TEAL }]} />
                 <View style={styles.mapPinShadow} />
@@ -264,6 +315,17 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
             </View>
           </View>
         )}
+
+        {/* Zoom controls */}
+        <View style={styles.zoomControls}>
+          <TouchableOpacity style={styles.zoomBtn} activeOpacity={0.7} onPress={handleZoomIn}>
+            <Text style={styles.zoomBtnText}>+</Text>
+          </TouchableOpacity>
+          <View style={styles.zoomDivider} />
+          <TouchableOpacity style={styles.zoomBtn} activeOpacity={0.7} onPress={handleZoomOut}>
+            <Text style={styles.zoomBtnText}>−</Text>
+          </TouchableOpacity>
+        </View>
 
         {/* Top bar */}
         <View style={styles.topBar}>
@@ -401,6 +463,20 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           {/* Route mode: ride options */}
           {destination && (
             <>
+              {/* Route summary */}
+              {routeInfo && (
+                <View style={styles.routeSummary}>
+                  <View style={styles.routeSummaryItem}>
+                    <Text style={styles.routeSummaryValue}>{formatDistance(routeInfo.distance)}</Text>
+                    <Text style={styles.routeSummaryLabel}>Distance</Text>
+                  </View>
+                  <View style={styles.routeSummaryDivider} />
+                  <View style={styles.routeSummaryItem}>
+                    <Text style={styles.routeSummaryValue}>{formatDuration(routeInfo.duration)}</Text>
+                    <Text style={styles.routeSummaryLabel}>Est. time</Text>
+                  </View>
+                </View>
+              )}
               <Text style={styles.sectionTitle}>Choose a ride</Text>
               {RIDE_OPTIONS.map(option => (
                 <TouchableOpacity
@@ -545,6 +621,12 @@ const styles = StyleSheet.create({
         elevation: 8,
       },
     }),
+  },
+  mapPinDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: WHITE,
   },
   mapPinLabel: {
     fontFamily: GlobalFonts.Montserrat.Bold,
@@ -722,6 +804,45 @@ const styles = StyleSheet.create({
     borderLeftColor: 'rgba(255,255,255,0.2)',
     borderStyle: 'dashed',
   },
+  // Zoom controls
+  zoomControls: {
+    position: 'absolute',
+    right: 16,
+    bottom: 36,
+    backgroundColor: 'rgba(15,23,42,0.8)',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    overflow: 'hidden',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.3,
+        shadowRadius: 6,
+      },
+      android: {
+        elevation: 6,
+      },
+    }),
+  },
+  zoomBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  zoomBtnText: {
+    fontSize: 22,
+    color: WHITE,
+    fontFamily: GlobalFonts.Inter.SemiBold,
+    lineHeight: 24,
+  },
+  zoomDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    marginHorizontal: 6,
+  },
   // Quick actions
   quickRow: {
     flexDirection: 'row',
@@ -762,6 +883,37 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: 'rgba(255,255,255,0.6)',
     marginBottom: 12,
+  },
+  // Route summary
+  routeSummary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderRadius: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 20,
+    marginBottom: 16,
+    gap: 20,
+  },
+  routeSummaryItem: {
+    alignItems: 'center',
+  },
+  routeSummaryValue: {
+    fontFamily: GlobalFonts.Montserrat.Bold,
+    fontSize: 16,
+    color: WHITE,
+    marginBottom: 2,
+  },
+  routeSummaryLabel: {
+    fontFamily: GlobalFonts.Inter.Medium,
+    fontSize: 11,
+    color: 'rgba(255,255,255,0.4)',
+  },
+  routeSummaryDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: 'rgba(255,255,255,0.1)',
   },
   // Place items
   placeItem: {
