@@ -10,6 +10,9 @@ import { StatusBar, useColorScheme } from 'react-native';
 import {
   SafeAreaProvider,
 } from 'react-native-safe-area-context';
+import Mapbox from '@rnmapbox/maps';
+
+Mapbox.setAccessToken('MAPBOX_TOKEN_REMOVED');
 
 // Redux + Persist imports
 import { Provider } from 'react-redux';
