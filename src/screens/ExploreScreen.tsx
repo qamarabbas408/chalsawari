@@ -26,6 +26,7 @@ let _persistedPickupCoord: [number, number] = GILGIT_COORDS;
 let _persistedPickupLabel: string = 'Current location';
 let _persistedDestination: { name: string; address: string; coordinate: [number, number]; icon: string } | null = null;
 let _initialFitDone = false;
+let _prevDestinationKey: string | null = null;
 
 const RIDE_OPTIONS = [
   { id: 'ride', icon: '🚗', label: 'Ride', desc: 'Everyday rides', eta: '2 min', price: 'PKR 350' },
@@ -65,7 +66,6 @@ interface ExploreScreenProps {
 }
 
 export default function ExploreScreen({ navigation, route }: ExploreScreenProps) {
-  const pulseAnim = useRef(new Animated.Value(1)).current;
   const dispatch = useDispatch();
   const mapStyle = useSelector((state: RootState) => state.preferences.mapStyle);
   const [sidebarVisible, setSidebarVisible] = useState(false);
@@ -78,50 +78,33 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const routeFade = useRef(new Animated.Value(0)).current;
   const mapRef = useRef<MapView>(null);
   const cameraRef = useRef<any>(null);
-  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const hasDestinationRef = useRef(_persistedDestination !== null);
-  const userManuallySetPickup = useRef(false);
-
-  // Sync ref synchronously during render (before any native onCameraChanged fires)
-  if (route?.params?.selectedCoordinate && route?.params?.pickerMode === 'destination') {
-    if (!hasDestinationRef.current) {
-      hasDestinationRef.current = true;
-      console.log('[Explore] hasDestinationRef set TRUE (sync render)');
-    }
-  }
 
   // Get current device location on mount (one-time, not continuous)
   useEffect(() => {
     const geo = (global as any).navigator?.geolocation;
-    if (!geo) { console.log('[Explore] No geolocation available'); return; }
-    console.log('[Explore] getCurrentPosition called');
+    if (!geo) return;
     geo.getCurrentPosition(
       (pos: any) => {
         const coord: [number, number] = [pos.coords.longitude, pos.coords.latitude];
-        console.log('[Explore] getCurrentPosition SUCCESS:', coord, 'userManuallySetPickup:', userManuallySetPickup.current);
-        if (userManuallySetPickup.current) return;
         setPickupCoord(coord);
         reverseGeocode(coord).then(setPickupLabel);
       },
-      (err: any) => {
-        console.log('[Explore] getCurrentPosition ERROR:', err.message, 'userManuallySetPickup:', userManuallySetPickup.current);
-        if (userManuallySetPickup.current) return;
+      () => {
         setPickupCoord(GILGIT_COORDS);
         setPickupLabel('Gilgit (approx.)');
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 },
     );
   }, []);
+
+  // Handle pickup/destination updates from LocationPicker
   useEffect(() => {
     if (route?.params?.selectedCoordinate && route?.params?.pickerMode === 'pickup') {
       const coord = route.params.selectedCoordinate as [number, number];
-      console.log('[Explore] Pickup received from LocationPicker:', coord);
-      userManuallySetPickup.current = true;
       setPickupCoord(coord);
       reverseGeocode(coord).then(setPickupLabel);
     } else if (route?.params?.selectedCoordinate && route?.params?.pickerMode === 'destination') {
       const coord = route.params.selectedCoordinate as [number, number];
-      console.log('[Explore] Destination received from LocationPicker:', coord);
       setDestination({
         name: `${coord[1].toFixed(4)}, ${coord[0].toFixed(4)}`,
         address: `${coord[1].toFixed(4)}, ${coord[0].toFixed(4)}`,
@@ -138,35 +121,8 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     }
   }, [route?.params?.selectedCoordinate, route?.params?.pickerMode, route?.params?.selectedLabel]);
 
-  useEffect(() => {
-    const pulse = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1.6,
-          duration: 800,
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 800,
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    pulse.start();
-    return () => pulse.stop();
-  }, [pulseAnim]);
-
-  // Cleanup debounce timer
-  useEffect(() => {
-    return () => {
-      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-    };
-  }, []);
-
   // Keep pickup label in sync whenever pickupCoord changes
   useEffect(() => {
-    console.log('[Explore] pickupCoord CHANGED:', pickupCoord);
     _persistedPickupCoord = pickupCoord;
     setPickupLabel(`${pickupCoord[1].toFixed(4)}, ${pickupCoord[0].toFixed(4)}`);
     const timer = setTimeout(() => {
@@ -183,8 +139,14 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     _persistedDestination = destination;
   }, [destination]);
 
+  // Fit camera to show both pickup and destination on first set / when destination changes
   useEffect(() => {
     if (destination) {
+      const key = `${destination.coordinate[0]},${destination.coordinate[1]}`;
+      if (key !== _prevDestinationKey) {
+        _prevDestinationKey = key;
+        _initialFitDone = false;
+      }
       if (!_initialFitDone) {
         _initialFitDone = true;
         Animated.timing(routeFade, {
@@ -207,6 +169,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
       }
     } else {
       _initialFitDone = false;
+      _prevDestinationKey = null;
       Animated.timing(routeFade, {
         toValue: 0,
         duration: 200,
@@ -224,53 +187,24 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     }
     const token = 'MAPBOX_TOKEN_REMOVED';
     const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${pickupCoord[0]},${pickupCoord[1]};${destination.coordinate[0]},${destination.coordinate[1]}?access_token=${token}&geometries=geojson&overview=full`;
-    console.log('[Explore] Fetching route — pickup:', pickupCoord, 'destination:', destination.coordinate);
     fetch(url)
       .then(res => res.json())
       .then(data => {
         const route = data.routes?.[0];
         if (route) {
-          console.log('[Explore] Route fetched — distance:', route.distance, 'duration:', route.duration);
           setRouteInfo({ distance: route.distance, duration: route.duration });
           if (route.geometry?.coordinates) {
             setRouteGeometry(route.geometry.coordinates);
           }
-        } else {
-          console.log('[Explore] No routes returned');
         }
       })
       .catch(() => {
-        console.log('[Explore] Route fetch FAILED');
         setRouteInfo(null);
         setRouteGeometry(null);
       });
   }, [pickupCoord, destination]);
 
-  const handleMapCameraChanged = useCallback(async () => {
-    if (hasDestinationRef.current || !mapRef.current) {
-      if (hasDestinationRef.current) console.log('[Explore] onCameraChanged BLOCKED — hasDestinationRef is true');
-      return;
-    }
-    try {
-      const center = await mapRef.current.getCenter();
-      if (center) {
-        const coord = center as [number, number];
-        console.log('[Explore] onCameraChanged updating pickup to:', coord);
-        userManuallySetPickup.current = true;
-        setPickupCoord(coord);
-        setPickupLabel(`${coord[1].toFixed(4)}, ${coord[0].toFixed(4)}`);
-        if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-        debounceTimerRef.current = setTimeout(() => {
-          reverseGeocode(coord).then(setPickupLabel);
-        }, 500);
-      }
-    } catch (e) {
-      // silent
-    }
-  }, []);
-
   const handleSelectPlace = useCallback((place: { label: string; address: string; coordinate: [number, number]; icon: string }) => {
-    hasDestinationRef.current = true;
     setDestination({
       name: place.label,
       address: place.address,
@@ -280,10 +214,36 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   }, []);
 
   const handleClearDestination = useCallback(() => {
-    hasDestinationRef.current = false;
     setDestination(null);
     setSelectedRide(null);
     setRouteInfo(null);
+  }, []);
+
+  const handleClearPickup = useCallback(() => {
+    const geo = (global as any).navigator?.geolocation;
+    if (geo) {
+      geo.getCurrentPosition(
+        (pos: any) => {
+          const coord: [number, number] = [pos.coords.longitude, pos.coords.latitude];
+          _persistedPickupCoord = coord;
+          _persistedPickupLabel = 'Current location';
+          setPickupCoord(coord);
+          setPickupLabel('Current location');
+        },
+        () => {
+          _persistedPickupCoord = GILGIT_COORDS;
+          _persistedPickupLabel = 'Current location';
+          setPickupCoord(GILGIT_COORDS);
+          setPickupLabel('Current location');
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 },
+      );
+    } else {
+      _persistedPickupCoord = GILGIT_COORDS;
+      _persistedPickupLabel = 'Current location';
+      setPickupCoord(GILGIT_COORDS);
+      setPickupLabel('Current location');
+    }
   }, []);
 
   const handleZoomIn = useCallback(async () => {
@@ -326,7 +286,6 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           ref={mapRef}
           style={styles.map}
           styleURL={mapStyle === 'light' ? 'mapbox://styles/mapbox/light-v11' : 'mapbox://styles/mapbox/satellite-streets-v12'}
-          onCameraChanged={handleMapCameraChanged}
           scaleBarEnabled={false}
           zoomEnabled
           scrollEnabled
@@ -356,9 +315,20 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
             </ShapeSource>
           )}
 
-          {/* Pickup marker A — pinned at actual coordinate */}
+          {/* Pickup marker A — always visible */}
+          <PointAnnotation id="pickup-marker" coordinate={pickupCoord}>
+            <View style={styles.mapPin}>
+              <View style={[styles.mapPinCircle, { backgroundColor: TEAL }]}>
+                <View style={styles.mapPinDot} />
+              </View>
+              <View style={[styles.mapPinLine, { backgroundColor: TEAL }]} />
+              <View style={styles.mapPinShadow} />
+            </View>
+          </PointAnnotation>
+
+          {/* Destination marker B — visible only when set */}
           {destination && (
-            <PointAnnotation id="pickup-marker" coordinate={pickupCoord}>
+            <PointAnnotation id="dest-marker" coordinate={destination.coordinate}>
               <View style={styles.mapPin}>
                 <View style={styles.mapPinCircle}>
                   <View style={styles.mapPinDot} />
@@ -368,33 +338,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
               </View>
             </PointAnnotation>
           )}
-
-          {/* Destination marker B — pinned at actual coordinate */}
-          {destination && (
-            <PointAnnotation id="dest-marker" coordinate={destination.coordinate}>
-              <View style={styles.mapPin}>
-                <View style={[styles.mapPinCircle, { backgroundColor: TEAL }]}>
-                  <View style={styles.mapPinDot} />
-                </View>
-                <View style={[styles.mapPinLine, { backgroundColor: TEAL }]} />
-                <View style={styles.mapPinShadow} />
-              </View>
-            </PointAnnotation>
-          )}
         </MapView>
-
-        {/* Floating center pin — visible only when no destination (pickup via map drag) */}
-        {!destination && (
-          <View style={styles.centerPinContainer} pointerEvents="none">
-            <View style={styles.centerPinWrapper}>
-              <View style={styles.centerPin}>
-                <View style={styles.centerPinDot} />
-              </View>
-              <View style={styles.centerPinLine} />
-              <View style={styles.centerPinShadow} />
-            </View>
-          </View>
-        )}
 
         {/* Map style toggle */}
         <TouchableOpacity
@@ -450,7 +394,12 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
             </View>
             <View style={styles.inputField}>
               <Text style={styles.inputLabel}>Pickup</Text>
-              <Text style={styles.inputValue} numberOfLines={1}>{pickupLabel}</Text>
+              <View style={styles.destValueRow}>
+                <Text style={styles.inputValue} numberOfLines={1}>{pickupLabel}</Text>
+                <TouchableOpacity onPress={handleClearPickup} activeOpacity={0.7}>
+                  <Text style={styles.clearBtn}>✕</Text>
+                </TouchableOpacity>
+              </View>
             </View>
             <Text style={styles.inputChevron}>⌄</Text>
           </TouchableOpacity>
@@ -464,7 +413,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           <TouchableOpacity
             style={styles.inputRow}
             activeOpacity={0.85}
-            onPress={() => navigation.navigate('LocationPicker', { mode: 'destination' })}
+            onPress={() => navigation.navigate('LocationPicker', { mode: 'destination', initialCoordinate: destination ? destination.coordinate : pickupCoord })}
           >
             <View style={styles.inputDotCol}>
               <View style={styles.destDot} />
@@ -636,58 +585,6 @@ const styles = StyleSheet.create({
   },
   map: {
     ...StyleSheet.absoluteFillObject,
-  },
-  // Center pin
-  centerPinContainer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  centerPinWrapper: {
-    alignItems: 'center',
-  },
-  centerPin: {
-    width: 30,
-    height: 30,
-    borderRadius: 16,
-    backgroundColor: ORANGE,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 3,
-    borderColor: WHITE,
-    ...Platform.select({
-      ios: {
-        shadowColor: ORANGE,
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.4,
-        shadowRadius: 10,
-      },
-      android: {
-        elevation: 10,
-      },
-    }),
-  },
-  centerPinDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: WHITE,
-  },
-  centerPinLine: {
-    width: 2,
-    height: 24,
-    backgroundColor: ORANGE,
-  },
-  centerPinShadow: {
-    width: 16,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: 'rgba(0,0,0,0.2)',
-    marginTop: 3,
   },
   // Map pin (used inside PointAnnotation)
   mapPin: {
