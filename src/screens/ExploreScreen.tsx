@@ -15,6 +15,7 @@ import Sidebar from '../components/Sidebar';
 import { reverseGeocode, isInServiceArea } from '../utils/AppUtils';
 import { toggleMapStyle } from '../features/preferences/preferencesSlice';
 import type { RootState } from '../store';
+import { MAPBOX_ACCESS_TOKEN } from '../config/tokens';
 import Geolocation from '@react-native-community/geolocation';
 
 const ORANGE = '#f97316';
@@ -203,8 +204,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
       setRouteGeometry(null);
       return;
     }
-    const token = 'MAPBOX_TOKEN_REMOVED';
-    const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${pickupCoord[0]},${pickupCoord[1]};${destination.coordinate[0]},${destination.coordinate[1]}?access_token=${token}&geometries=geojson&overview=full`;
+    const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${pickupCoord[0]},${pickupCoord[1]};${destination.coordinate[0]},${destination.coordinate[1]}?access_token=${MAPBOX_ACCESS_TOKEN}&geometries=geojson&overview=full`;
     console.log('[Route] URL:', url);
     fetch(url)
       .then(res => {

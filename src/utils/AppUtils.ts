@@ -1,7 +1,6 @@
 // src/utils/AppUtils.ts
 import { CommonActions } from '@react-navigation/native';
-
-const GOOGLE_MAPS_API_KEY = 'GOOGLE_MAPS_API_KEY_REMOVED';
+import { GOOGLE_MAPS_API_KEY } from '../config/tokens';
 
 // Service area — Gilgit
 export const SERVICE_AREA_CENTER = { lat: 35.91869, lng: 74.31245 };
@@ -54,25 +53,3 @@ export async function reverseGeocode(
     return `${coordinate[1].toFixed(4)}, ${coordinate[0].toFixed(4)}`;
   }
 }
-
-/*
-// Mapbox reverse geocoding (commented out)
-// const MAPBOX_TOKEN = 'MAPBOX_TOKEN_REMOVED';
-//
-// export async function reverseGeocode(
-//   coordinate: [number, number],
-// ): Promise<string> {
-//   try {
-//     const [lon, lat] = coordinate;
-//     const res = await fetch(
-//       `https://api.mapbox.com/geocoding/v5/mapbox.places/${lon},${lat}.json?access_token=${MAPBOX_TOKEN}&limit=1`,
-//     );
-//     const data = await res.json();
-//     const feature = data.features?.[0];
-//     if (!feature) return `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
-//     return feature.place_name || feature.text || `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
-//   } catch {
-//     return `${coordinate[1].toFixed(4)}, ${coordinate[0].toFixed(4)}`;
-//   }
-// }
-*/

@@ -77,3 +77,6 @@ yarn-error.log
 # custom 
 *.mp4
 *.mov
+
+# API keys (create from tokens.example.ts)
+src/config/tokens.ts
