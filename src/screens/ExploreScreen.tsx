@@ -89,7 +89,8 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
         const coord: [number, number] = [pos.coords.longitude, pos.coords.latitude];
         if (!isInServiceArea(coord)) {
           setLocationBlocked(true);
-          return;
+        } else {
+          setLocationBlocked(false);
         }
         setPickupCoord(coord);
         reverseGeocode(coord).then(setPickupLabel);
@@ -108,9 +109,9 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
       const coord = route.params.selectedCoordinate as [number, number];
       if (!isInServiceArea(coord)) {
         setLocationBlocked(true);
-        return;
+      } else {
+        setLocationBlocked(false);
       }
-      setLocationBlocked(false);
       setPickupCoord(coord);
       reverseGeocode(coord).then(setPickupLabel);
     } else if (route?.params?.selectedCoordinate && route?.params?.pickerMode === 'destination') {
@@ -264,9 +265,9 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
         const coord: [number, number] = [pos.coords.longitude, pos.coords.latitude];
         if (!isInServiceArea(coord)) {
           setLocationBlocked(true);
-          return;
+        } else {
+          setLocationBlocked(false);
         }
-        setLocationBlocked(false);
         _persistedPickupCoord = coord;
         _persistedPickupLabel = 'Current location';
         setPickupCoord(coord);
@@ -331,7 +332,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
         <Camera
           ref={cameraRef}
           defaultSettings={{
-            zoomLevel: 16,
+            zoomLevel: 16.5,
             centerCoordinate: pickupCoord,
           }}
         />
@@ -426,12 +427,18 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
             onPress={() => navigation.navigate('LocationPicker', { mode: 'pickup', initialCoordinate: pickupCoord })}
           >
             <View style={styles.inputDotCol}>
-              <View style={styles.pickupDot} />
+              {locationBlocked ? (
+                <View style={styles.pickupDotBlocked} />
+              ) : (
+                <View style={styles.pickupDot} />
+              )}
             </View>
             <View style={styles.inputField}>
-              <Text style={styles.inputLabel}>Pickup</Text>
+              <Text style={[styles.inputLabel, locationBlocked && styles.inputLabelWarning]}>
+                {locationBlocked ? 'OUTSIDE SERVICE AREA' : 'Pickup'}
+              </Text>
               <View style={styles.destValueRow}>
-                <Text style={styles.inputValue} numberOfLines={1}>{pickupLabel}</Text>
+                <Text style={[styles.inputValue, locationBlocked && styles.inputValueWarning]} numberOfLines={1}>{pickupLabel}</Text>
                 <TouchableOpacity onPress={handleClearPickup} activeOpacity={0.7}>
                   <Text style={styles.clearBtn}>✕</Text>
                 </TouchableOpacity>
@@ -474,8 +481,31 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           showsVerticalScrollIndicator={false}
           bounces={false}
         >
+          {/* Blocked mode: out-of-area warning */}
+          {locationBlocked && !destination && (
+            <View style={styles.blockedCard}>
+              <Text style={styles.blockedIcon}>🚫</Text>
+              <Text style={styles.blockedTitle}>Outside Service Area</Text>
+              <Text style={styles.blockedMessage}>
+                Chalsawari is only available in the Gilgit region. Set your
+                pickup location to Gilgit to continue.
+              </Text>
+              <TouchableOpacity
+                style={styles.blockedBtn}
+                activeOpacity={0.85}
+                onPress={() => {
+                  setLocationBlocked(false);
+                  setPickupCoord(GILGIT_COORDS);
+                  setPickupLabel('Gilgit (approx.)');
+                }}
+              >
+                <Text style={styles.blockedBtnText}>Set Pickup to Gilgit</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
           {/* Default mode: quick actions + places */}
-          {!destination && (
+          {!locationBlocked && !destination && (
             <>
               <View style={styles.quickRow}>
                 <TouchableOpacity style={styles.quickBtn} activeOpacity={0.8}>
@@ -608,29 +638,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
         onNavigate={(screen: string) => console.log('Navigate to:', screen)}
       />
 
-      {locationBlocked && (
-        <View style={styles.blockedOverlay}>
-          <View style={styles.blockedCard}>
-            <Text style={styles.blockedIcon}>📍</Text>
-            <Text style={styles.blockedTitle}>Outside Service Area</Text>
-            <Text style={styles.blockedMessage}>
-              Chalsawari is currently only available in the Gilgit region. We are
-              working on expanding to more areas soon.
-            </Text>
-            <TouchableOpacity
-              style={styles.blockedBtn}
-              activeOpacity={0.85}
-              onPress={() => {
-                setLocationBlocked(false);
-                setPickupCoord(GILGIT_COORDS);
-                setPickupLabel('Gilgit (approx.)');
-              }}
-            >
-              <Text style={styles.blockedBtnText}>Set Location to Gilgit</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
+
     </View>
   );
 }
@@ -1133,63 +1141,58 @@ const styles = StyleSheet.create({
     color: WHITE,
     letterSpacing: 0.3,
   },
-  // Service area blocked overlay
-  blockedOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(15,23,42,0.95)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 28,
-    zIndex: 50,
-  },
+  // Service area blocked card (in-sheet)
   blockedCard: {
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: 'rgba(255,255,255,0.05)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    borderRadius: 24,
-    padding: 32,
+    borderColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 20,
+    padding: 24,
     alignItems: 'center',
-    maxWidth: 340,
   },
   blockedIcon: {
-    fontSize: 48,
-    marginBottom: 16,
+    fontSize: 40,
+    marginBottom: 12,
   },
   blockedTitle: {
     fontFamily: GlobalFonts.Montserrat.Bold,
-    fontSize: 20,
+    fontSize: 17,
     color: WHITE,
-    marginBottom: 12,
+    marginBottom: 8,
     textAlign: 'center',
   },
   blockedMessage: {
     fontFamily: GlobalFonts.Inter.Regular,
-    fontSize: 14,
-    color: 'rgba(255,255,255,0.6)',
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.5)',
     textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: 24,
+    lineHeight: 20,
+    marginBottom: 20,
   },
   blockedBtn: {
     backgroundColor: TEAL,
-    borderRadius: 16,
-    paddingVertical: 14,
-    paddingHorizontal: 24,
-    ...Platform.select({
-      ios: {
-        shadowColor: TEAL,
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 8,
-      },
-      android: {
-        elevation: 6,
-      },
-    }),
+    borderRadius: 14,
+    paddingVertical: 13,
+    paddingHorizontal: 20,
+    minWidth: 180,
+    alignItems: 'center',
   },
   blockedBtnText: {
     fontFamily: GlobalFonts.Montserrat.Bold,
-    fontSize: 14,
+    fontSize: 13,
     color: WHITE,
+  },
+  // Warning styling on pickup input
+  pickupDotBlocked: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#ef4444',
+  },
+  inputLabelWarning: {
+    color: '#ef4444',
+  },
+  inputValueWarning: {
+    color: '#ef4444',
   },
 });
