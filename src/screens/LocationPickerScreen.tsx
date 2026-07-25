@@ -138,10 +138,10 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
       {/* Center pin */}
       <View style={styles.pinContainer} pointerEvents="none">
         <Animated.View style={[styles.pinWrapper, { transform: [{ translateY: bounceAnim }] }]}>
-          <View style={styles.pin}>
+          <View style={[styles.pin, { backgroundColor: mode === 'pickup' ? TEAL : ORANGE, shadowColor: mode === 'pickup' ? TEAL : ORANGE }]}>
             <View style={styles.pinDot} />
           </View>
-          <View style={styles.pinLine} />
+          <View style={[styles.pinLine, { backgroundColor: mode === 'pickup' ? TEAL : ORANGE }]} />
           <View style={styles.pinShadow} />
         </Animated.View>
       </View>
