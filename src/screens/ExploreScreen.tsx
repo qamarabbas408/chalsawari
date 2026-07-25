@@ -15,6 +15,7 @@ import Sidebar from '../components/Sidebar';
 import { reverseGeocode } from '../utils/AppUtils';
 import { toggleMapStyle } from '../features/preferences/preferencesSlice';
 import type { RootState } from '../store';
+import Geolocation from '@react-native-community/geolocation';
 
 const ORANGE = '#f97316';
 const TEAL = '#00635A';
@@ -81,15 +82,16 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
 
   // Get current device location on mount (one-time, not continuous)
   useEffect(() => {
-    const geo = (global as any).navigator?.geolocation;
-    if (!geo) return;
-    geo.getCurrentPosition(
+    console.log('[GPS] calling getCurrentPosition...');
+    Geolocation.getCurrentPosition(
       (pos: any) => {
+        console.log('[GPS] SUCCESS — coords:', pos.coords.longitude, pos.coords.latitude);
         const coord: [number, number] = [pos.coords.longitude, pos.coords.latitude];
         setPickupCoord(coord);
         reverseGeocode(coord).then(setPickupLabel);
       },
-      () => {
+      (err: any) => {
+        console.log('[GPS] ERROR —', err.code, err.message);
         setPickupCoord(GILGIT_COORDS);
         setPickupLabel('Gilgit (approx.)');
       },
@@ -180,6 +182,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
 
   // Fetch driving route when pickup or destination changes
   useEffect(() => {
+    console.log('[Route] useEffect — pickup:', pickupCoord, 'destination:', destination?.coordinate);
     if (!destination) {
       setRouteInfo(null);
       setRouteGeometry(null);
@@ -187,18 +190,35 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     }
     const token = 'MAPBOX_TOKEN_REMOVED';
     const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${pickupCoord[0]},${pickupCoord[1]};${destination.coordinate[0]},${destination.coordinate[1]}?access_token=${token}&geometries=geojson&overview=full`;
+    console.log('[Route] URL:', url);
     fetch(url)
-      .then(res => res.json())
+      .then(res => {
+        if (!res.ok) {
+          console.log('[Route] API error:', res.status, res.statusText);
+          return null;
+        }
+        return res.json();
+      })
       .then(data => {
+        if (!data) { setRouteInfo(null); setRouteGeometry(null); return; }
+        if (data.code !== 'Ok') { console.log('[Route] API code:', data.code, data.message); setRouteInfo(null); setRouteGeometry(null); return; }
         const route = data.routes?.[0];
         if (route) {
           setRouteInfo({ distance: route.distance, duration: route.duration });
           if (route.geometry?.coordinates) {
             setRouteGeometry(route.geometry.coordinates);
+            console.log('[Route] drawn —', route.geometry.coordinates.length, 'points');
+          } else {
+            console.log('[Route] no geometry coordinates');
           }
+        } else {
+          console.log('[Route] no routes in response');
+          setRouteInfo(null);
+          setRouteGeometry(null);
         }
       })
-      .catch(() => {
+      .catch((err) => {
+        console.log('[Route] fetch error:', err);
         setRouteInfo(null);
         setRouteGeometry(null);
       });
@@ -220,30 +240,22 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   }, []);
 
   const handleClearPickup = useCallback(() => {
-    const geo = (global as any).navigator?.geolocation;
-    if (geo) {
-      geo.getCurrentPosition(
-        (pos: any) => {
-          const coord: [number, number] = [pos.coords.longitude, pos.coords.latitude];
-          _persistedPickupCoord = coord;
-          _persistedPickupLabel = 'Current location';
-          setPickupCoord(coord);
-          setPickupLabel('Current location');
-        },
-        () => {
-          _persistedPickupCoord = GILGIT_COORDS;
-          _persistedPickupLabel = 'Current location';
-          setPickupCoord(GILGIT_COORDS);
-          setPickupLabel('Current location');
-        },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 },
-      );
-    } else {
-      _persistedPickupCoord = GILGIT_COORDS;
-      _persistedPickupLabel = 'Current location';
-      setPickupCoord(GILGIT_COORDS);
-      setPickupLabel('Current location');
-    }
+    Geolocation.getCurrentPosition(
+      (pos: any) => {
+        const coord: [number, number] = [pos.coords.longitude, pos.coords.latitude];
+        _persistedPickupCoord = coord;
+        _persistedPickupLabel = 'Current location';
+        setPickupCoord(coord);
+        setPickupLabel('Current location');
+      },
+      () => {
+        _persistedPickupCoord = GILGIT_COORDS;
+        _persistedPickupLabel = 'Current location';
+        setPickupCoord(GILGIT_COORDS);
+        setPickupLabel('Current location');
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 },
+    );
   }, []);
 
   const handleZoomIn = useCallback(async () => {
