@@ -5,17 +5,13 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  Dimensions,
   Platform,
   Animated,
 } from 'react-native';
 import { MapView, Camera, UserLocation, ShapeSource, LineLayer, PointAnnotation } from '@rnmapbox/maps';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import GlobalFonts from '../styles/GlobalFonts';
 import Sidebar from '../components/Sidebar';
 import { reverseGeocode } from '../utils/AppUtils';
-
-const { width } = Dimensions.get('window');
 const ORANGE = '#f97316';
 const TEAL = '#00635A';
 const WHITE = '#FFFFFF';
@@ -39,31 +35,6 @@ const RECENT_DESTINATIONS = [
   { icon: '🏥', label: 'DHQ Hospital', address: 'Hospital Road, Gilgit', coordinate: [74.3150, 35.9120] as [number, number] },
 ];
 
-function computeCurve(
-  from: [number, number],
-  to: [number, number],
-): [number, number][] {
-  const midX = (from[0] + to[0]) / 2;
-  const midY = (from[1] + to[1]) / 2;
-  const dx = to[0] - from[0];
-  const dy = to[1] - from[1];
-  const dist = Math.sqrt(dx * dx + dy * dy);
-  if (dist === 0) return [from];
-  const curvature = dist * 0.2;
-  const cpx = midX - (dy / dist) * curvature;
-  const cpy = midY + (dx / dist) * curvature;
-
-  const points: [number, number][] = [];
-  const steps = 40;
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const x = (1 - t) * (1 - t) * from[0] + 2 * (1 - t) * t * cpx + t * t * to[0];
-    const y = (1 - t) * (1 - t) * from[1] + 2 * (1 - t) * t * cpy + t * t * to[1];
-    points.push([x, y]);
-  }
-  return points;
-}
-
 function formatDistance(meters: number): string {
   if (meters < 1000) return `${Math.round(meters)} m`;
   return `${(meters / 1000).toFixed(1)} km`;
@@ -84,7 +55,6 @@ interface ExploreScreenProps {
 }
 
 export default function ExploreScreen({ navigation, route }: ExploreScreenProps) {
-  const insets = useSafeAreaInsets();
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const [sidebarVisible, setSidebarVisible] = useState(false);
   const [pickupCoord, setPickupCoord] = useState<[number, number]>(GILGIT_COORDS);
@@ -666,11 +636,6 @@ const styles = StyleSheet.create({
     height: 10,
     borderRadius: 5,
     backgroundColor: WHITE,
-  },
-  mapPinLabel: {
-    fontFamily: GlobalFonts.Montserrat.Bold,
-    fontSize: 13,
-    color: WHITE,
   },
   mapPinLine: {
     width: 2,
