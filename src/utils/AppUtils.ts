@@ -5,7 +5,7 @@ const GOOGLE_MAPS_API_KEY = 'GOOGLE_MAPS_API_KEY_REMOVED';
 
 // Service area — Gilgit
 export const SERVICE_AREA_CENTER = { lat: 35.91869, lng: 74.31245 };
-export const SERVICE_AREA_RADIUS_KM = 45;
+export const SERVICE_AREA_RADIUS_KM = 10;
 
 // Haversine distance in km
 function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
