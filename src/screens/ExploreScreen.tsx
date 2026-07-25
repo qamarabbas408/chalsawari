@@ -28,6 +28,7 @@ let _persistedPickupLabel: string = 'Current location';
 let _persistedDestination: { name: string; address: string; coordinate: [number, number]; icon: string } | null = null;
 let _initialFitDone = false;
 let _prevDestinationKey: string | null = null;
+let _prevPickupKey: string | null = null;
 
 const RIDE_OPTIONS = [
   { id: 'ride', icon: '🚗', label: 'Ride', desc: 'Everyday rides', eta: '2 min', price: 'PKR 350' },
@@ -150,12 +151,14 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     _persistedDestination = destination;
   }, [destination]);
 
-  // Fit camera to show both pickup and destination on first set / when destination changes
+  // Fit camera to show both pickup and destination when either changes
   useEffect(() => {
     if (destination) {
-      const key = `${destination.coordinate[0]},${destination.coordinate[1]}`;
-      if (key !== _prevDestinationKey) {
-        _prevDestinationKey = key;
+      const destKey = `${destination.coordinate[0]},${destination.coordinate[1]}`;
+      const pickupKey = `${pickupCoord[0]},${pickupCoord[1]}`;
+      if (destKey !== _prevDestinationKey || pickupKey !== _prevPickupKey) {
+        _prevDestinationKey = destKey;
+        _prevPickupKey = pickupKey;
         _initialFitDone = false;
       }
       if (!_initialFitDone) {
@@ -181,6 +184,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     } else {
       _initialFitDone = false;
       _prevDestinationKey = null;
+      _prevPickupKey = null;
       Animated.timing(routeFade, {
         toValue: 0,
         duration: 200,
