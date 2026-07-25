@@ -9,9 +9,12 @@ import {
   Animated,
 } from 'react-native';
 import { MapView, Camera, UserLocation, ShapeSource, LineLayer, PointAnnotation } from '@rnmapbox/maps';
+import { useSelector, useDispatch } from 'react-redux';
 import GlobalFonts from '../styles/GlobalFonts';
 import Sidebar from '../components/Sidebar';
 import { reverseGeocode } from '../utils/AppUtils';
+import { toggleMapStyle } from '../features/preferences/preferencesSlice';
+import type { RootState } from '../store';
 
 const ORANGE = '#f97316';
 const TEAL = '#00635A';
@@ -61,6 +64,8 @@ interface ExploreScreenProps {
 
 export default function ExploreScreen({ navigation, route }: ExploreScreenProps) {
   const pulseAnim = useRef(new Animated.Value(1)).current;
+  const dispatch = useDispatch();
+  const mapStyle = useSelector((state: RootState) => state.preferences.mapStyle);
   const [sidebarVisible, setSidebarVisible] = useState(false);
   const [pickupCoord, setPickupCoord] = useState<[number, number]>(_persistedPickupCoord);
   const [pickupLabel, setPickupLabel] = useState(_persistedPickupLabel);
@@ -310,7 +315,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
         <MapView
           ref={mapRef}
           style={styles.map}
-          styleURL="mapbox://styles/mapbox/light-v11"
+          styleURL={mapStyle === 'light' ? 'mapbox://styles/mapbox/light-v11' : 'mapbox://styles/mapbox/satellite-streets-v12'}
           onCameraChanged={handleMapCameraChanged}
           scaleBarEnabled={false}
           zoomEnabled
@@ -380,6 +385,15 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
             </View>
           </View>
         )}
+
+        {/* Map style toggle */}
+        <TouchableOpacity
+          style={styles.mapStyleToggle}
+          activeOpacity={0.7}
+          onPress={() => dispatch(toggleMapStyle())}
+        >
+          <Text style={styles.mapStyleToggleText}>{mapStyle === 'light' ? '🛰️' : '🌍'}</Text>
+        </TouchableOpacity>
 
         {/* Zoom controls */}
         <View style={styles.zoomControls}>
@@ -867,6 +881,34 @@ const styles = StyleSheet.create({
     borderLeftWidth: 1.5,
     borderLeftColor: 'rgba(255,255,255,0.2)',
     borderStyle: 'dashed',
+  },
+  // Map style toggle
+  mapStyleToggle: {
+    position: 'absolute',
+    right: 16,
+    bottom: 140,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(15,23,42,0.8)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.3,
+        shadowRadius: 6,
+      },
+      android: {
+        elevation: 6,
+      },
+    }),
+  },
+  mapStyleToggleText: {
+    fontSize: 20,
   },
   // Zoom controls
   zoomControls: {

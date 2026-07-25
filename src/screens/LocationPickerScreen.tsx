@@ -9,7 +9,10 @@ import {
 } from 'react-native';
 import { MapView, Camera, UserLocation } from '@rnmapbox/maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSelector, useDispatch } from 'react-redux';
 import GlobalFonts from '../styles/GlobalFonts';
+import { toggleMapStyle } from '../features/preferences/preferencesSlice';
+import type { RootState } from '../store';
 
 const ORANGE = '#f97316';
 const TEAL = '#00635A';
@@ -28,6 +31,8 @@ interface LocationPickerScreenProps {
 
 export default function LocationPickerScreen({ navigation, route }: LocationPickerScreenProps) {
   const insets = useSafeAreaInsets();
+  const dispatch = useDispatch();
+  const mapStyle = useSelector((state: RootState) => state.preferences.mapStyle);
   const mapRef = useRef<MapView>(null);
   const cameraRef = useRef<Camera>(null);
   const [centerCoord, setCenterCoord] = useState<[number, number]>(
@@ -110,7 +115,7 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
       <MapView
         ref={mapRef}
         style={styles.map}
-        styleURL="mapbox://styles/mapbox/light-v11"
+        styleURL={mapStyle === 'satellite' ? 'mapbox://styles/mapbox/satellite-streets-v12' : 'mapbox://styles/mapbox/light-v11'}
         onRegionDidChange={handleMapRegionChange}
         onRegionWillChange={() => setIsDragging(true)}
         onDidFinishLoadingMap={() => setIsDragging(false)}
@@ -140,6 +145,15 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
           <View style={styles.pinShadow} />
         </Animated.View>
       </View>
+
+      {/* Map style toggle */}
+      <TouchableOpacity
+        style={styles.mapStyleToggle}
+        activeOpacity={0.7}
+        onPress={() => dispatch(toggleMapStyle())}
+      >
+        <Text style={styles.mapStyleToggleText}>{mapStyle === 'light' ? '🛰️' : '🌍'}</Text>
+      </TouchableOpacity>
 
       {/* Zoom controls */}
       <View style={styles.zoomControls}>
@@ -318,6 +332,33 @@ const styles = StyleSheet.create({
     fontFamily: GlobalFonts.Inter.Medium,
     fontSize: 12,
     color: 'rgba(255,255,255,0.6)',
+  },
+  mapStyleToggle: {
+    position: 'absolute',
+    right: 16,
+    bottom: 230,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(15,23,42,0.8)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.3,
+        shadowRadius: 6,
+      },
+      android: {
+        elevation: 6,
+      },
+    }),
+  },
+  mapStyleToggleText: {
+    fontSize: 20,
   },
   zoomControls: {
     position: 'absolute',

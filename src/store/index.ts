@@ -3,6 +3,7 @@ import { persistStore, persistReducer } from 'redux-persist';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import logger from 'redux-logger';
 import userReducer from '../features/user/userSlice';
+import preferencesReducer from '../features/preferences/preferencesSlice';
 
 const persistConfig = {
   key: 'root',
@@ -12,6 +13,7 @@ const persistConfig = {
 // Combine all slice reducers into one root reducer function
 const rootReducer = combineReducers({
   user: userReducer,
+  preferences: preferencesReducer,
 });
 
 const persistedReducer = persistReducer(persistConfig, rootReducer);
