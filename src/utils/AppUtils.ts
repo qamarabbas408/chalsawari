@@ -3,6 +3,29 @@ import { CommonActions } from '@react-navigation/native';
 
 const GOOGLE_MAPS_API_KEY = 'GOOGLE_MAPS_API_KEY_REMOVED';
 
+// Service area — Gilgit
+export const SERVICE_AREA_CENTER = { lat: 35.91869, lng: 74.31245 };
+export const SERVICE_AREA_RADIUS_KM = 60;
+
+// Haversine distance in km
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function isInServiceArea(coordinate: [number, number]): boolean {
+  const [lng, lat] = coordinate;
+  const dist = haversineKm(lat, lng, SERVICE_AREA_CENTER.lat, SERVICE_AREA_CENTER.lng);
+  return dist <= SERVICE_AREA_RADIUS_KM;
+}
+
 export const handleNavigationTo = (navigation: any, route: string) => {
   navigation.dispatch(
     CommonActions.reset({

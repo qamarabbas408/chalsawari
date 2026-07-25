@@ -12,7 +12,7 @@ import { MapView, Camera, UserLocation, ShapeSource, LineLayer, PointAnnotation 
 import { useSelector, useDispatch } from 'react-redux';
 import GlobalFonts from '../styles/GlobalFonts';
 import Sidebar from '../components/Sidebar';
-import { reverseGeocode } from '../utils/AppUtils';
+import { reverseGeocode, isInServiceArea } from '../utils/AppUtils';
 import { toggleMapStyle } from '../features/preferences/preferencesSlice';
 import type { RootState } from '../store';
 import Geolocation from '@react-native-community/geolocation';
@@ -73,6 +73,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const [pickupCoord, setPickupCoord] = useState<[number, number]>(_persistedPickupCoord);
   const [pickupLabel, setPickupLabel] = useState(_persistedPickupLabel);
   const [destination, setDestination] = useState<{ name: string; address: string; coordinate: [number, number]; icon: string } | null>(_persistedDestination);
+  const [locationBlocked, setLocationBlocked] = useState(false);
   const [selectedRide, setSelectedRide] = useState<string | null>(null);
   const [routeInfo, setRouteInfo] = useState<{ distance: number; duration: number } | null>(null);
   const [routeGeometry, setRouteGeometry] = useState<[number, number][] | null>(null);
@@ -85,13 +86,15 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     console.log('[GPS] calling getCurrentPosition...');
     Geolocation.getCurrentPosition(
       (pos: any) => {
-        console.log('[GPS] SUCCESS — coords:', pos.coords.longitude, pos.coords.latitude);
         const coord: [number, number] = [pos.coords.longitude, pos.coords.latitude];
+        if (!isInServiceArea(coord)) {
+          setLocationBlocked(true);
+          return;
+        }
         setPickupCoord(coord);
         reverseGeocode(coord).then(setPickupLabel);
       },
       (err: any) => {
-        console.log('[GPS] ERROR —', err.code, err.message);
         setPickupCoord(GILGIT_COORDS);
         setPickupLabel('Gilgit (approx.)');
       },
@@ -103,6 +106,11 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   useEffect(() => {
     if (route?.params?.selectedCoordinate && route?.params?.pickerMode === 'pickup') {
       const coord = route.params.selectedCoordinate as [number, number];
+      if (!isInServiceArea(coord)) {
+        setLocationBlocked(true);
+        return;
+      }
+      setLocationBlocked(false);
       setPickupCoord(coord);
       reverseGeocode(coord).then(setPickupLabel);
     } else if (route?.params?.selectedCoordinate && route?.params?.pickerMode === 'destination') {
@@ -135,6 +143,17 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     }, 300);
     return () => clearTimeout(timer);
   }, [pickupCoord]);
+
+  // Move camera to pickup when no destination is set
+  useEffect(() => {
+    if (!destination) {
+      cameraRef.current?.setCamera({
+        centerCoordinate: pickupCoord,
+        zoomLevel: 16,
+        animationDuration: 500,
+      });
+    }
+  }, [pickupCoord, destination]);
 
   // Persist destination across remounts
   useEffect(() => {
@@ -243,6 +262,11 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     Geolocation.getCurrentPosition(
       (pos: any) => {
         const coord: [number, number] = [pos.coords.longitude, pos.coords.latitude];
+        if (!isInServiceArea(coord)) {
+          setLocationBlocked(true);
+          return;
+        }
+        setLocationBlocked(false);
         _persistedPickupCoord = coord;
         _persistedPickupLabel = 'Current location';
         setPickupCoord(coord);
@@ -583,6 +607,30 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
         onClose={() => setSidebarVisible(false)}
         onNavigate={(screen: string) => console.log('Navigate to:', screen)}
       />
+
+      {locationBlocked && (
+        <View style={styles.blockedOverlay}>
+          <View style={styles.blockedCard}>
+            <Text style={styles.blockedIcon}>📍</Text>
+            <Text style={styles.blockedTitle}>Outside Service Area</Text>
+            <Text style={styles.blockedMessage}>
+              Chalsawari is currently only available in the Gilgit region. We are
+              working on expanding to more areas soon.
+            </Text>
+            <TouchableOpacity
+              style={styles.blockedBtn}
+              activeOpacity={0.85}
+              onPress={() => {
+                setLocationBlocked(false);
+                setPickupCoord(GILGIT_COORDS);
+                setPickupLabel('Gilgit (approx.)');
+              }}
+            >
+              <Text style={styles.blockedBtnText}>Set Location to Gilgit</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
@@ -1084,5 +1132,64 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: WHITE,
     letterSpacing: 0.3,
+  },
+  // Service area blocked overlay
+  blockedOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(15,23,42,0.95)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 28,
+    zIndex: 50,
+  },
+  blockedCard: {
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 24,
+    padding: 32,
+    alignItems: 'center',
+    maxWidth: 340,
+  },
+  blockedIcon: {
+    fontSize: 48,
+    marginBottom: 16,
+  },
+  blockedTitle: {
+    fontFamily: GlobalFonts.Montserrat.Bold,
+    fontSize: 20,
+    color: WHITE,
+    marginBottom: 12,
+    textAlign: 'center',
+  },
+  blockedMessage: {
+    fontFamily: GlobalFonts.Inter.Regular,
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.6)',
+    textAlign: 'center',
+    lineHeight: 22,
+    marginBottom: 24,
+  },
+  blockedBtn: {
+    backgroundColor: TEAL,
+    borderRadius: 16,
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+    ...Platform.select({
+      ios: {
+        shadowColor: TEAL,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+      },
+      android: {
+        elevation: 6,
+      },
+    }),
+  },
+  blockedBtnText: {
+    fontFamily: GlobalFonts.Montserrat.Bold,
+    fontSize: 14,
+    color: WHITE,
   },
 });
