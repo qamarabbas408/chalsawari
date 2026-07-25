@@ -29,6 +29,7 @@ let _persistedDestination: { name: string; address: string; coordinate: [number,
 let _initialFitDone = false;
 let _prevDestinationKey: string | null = null;
 let _prevPickupKey: string | null = null;
+let _gpsInitialized = false;
 
 const RIDE_OPTIONS = [
   { id: 'ride', icon: '🚗', label: 'Ride', desc: 'Everyday rides', eta: '2 min', price: 'PKR 350' },
@@ -83,7 +84,8 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
 
   // Get current device location on mount (one-time, not continuous)
   useEffect(() => {
-    console.log('[GPS] calling getCurrentPosition...');
+    if (_gpsInitialized) return;
+    _gpsInitialized = true;
     Geolocation.getCurrentPosition(
       (pos: any) => {
         const coord: [number, number] = [pos.coords.longitude, pos.coords.latitude];
