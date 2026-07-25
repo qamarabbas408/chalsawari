@@ -24,6 +24,8 @@ const GILGIT_COORDS: [number, number] = [74.31245, 35.91869];
 // Persist pickup across remounts (React Navigation may remount ExploreScreen)
 let _persistedPickupCoord: [number, number] = GILGIT_COORDS;
 let _persistedPickupLabel: string = 'Current location';
+let _persistedDestination: { name: string; address: string; coordinate: [number, number]; icon: string } | null = null;
+let _initialFitDone = false;
 
 const RIDE_OPTIONS = [
   { id: 'ride', icon: '🚗', label: 'Ride', desc: 'Everyday rides', eta: '2 min', price: 'PKR 350' },
@@ -69,7 +71,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const [sidebarVisible, setSidebarVisible] = useState(false);
   const [pickupCoord, setPickupCoord] = useState<[number, number]>(_persistedPickupCoord);
   const [pickupLabel, setPickupLabel] = useState(_persistedPickupLabel);
-  const [destination, setDestination] = useState<{ name: string; address: string; coordinate: [number, number]; icon: string } | null>(null);
+  const [destination, setDestination] = useState<{ name: string; address: string; coordinate: [number, number]; icon: string } | null>(_persistedDestination);
   const [selectedRide, setSelectedRide] = useState<string | null>(null);
   const [routeInfo, setRouteInfo] = useState<{ distance: number; duration: number } | null>(null);
   const [routeGeometry, setRouteGeometry] = useState<[number, number][] | null>(null);
@@ -77,7 +79,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const mapRef = useRef<MapView>(null);
   const cameraRef = useRef<any>(null);
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const hasDestinationRef = useRef(false);
+  const hasDestinationRef = useRef(_persistedDestination !== null);
   const userManuallySetPickup = useRef(false);
 
   // Sync ref synchronously during render (before any native onCameraChanged fires)
@@ -176,34 +178,42 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     return () => clearTimeout(timer);
   }, [pickupCoord]);
 
+  // Persist destination across remounts
+  useEffect(() => {
+    _persistedDestination = destination;
+  }, [destination]);
+
   useEffect(() => {
     if (destination) {
-      Animated.timing(routeFade, {
-        toValue: 1,
-        duration: 600,
-        useNativeDriver: true,
-      }).start();
-      // Fit map to show both pickup and destination
-      const ne: [number, number] = [
-        Math.max(pickupCoord[0], destination.coordinate[0]) + 0.005,
-        Math.max(pickupCoord[1], destination.coordinate[1]) + 0.003,
-      ];
-      const sw: [number, number] = [
-        Math.min(pickupCoord[0], destination.coordinate[0]) - 0.005,
-        Math.min(pickupCoord[1], destination.coordinate[1]) - 0.003,
-      ];
-      cameraRef.current?.setCamera({
-        bounds: { ne, sw, paddingTop: 100, paddingRight: 60, paddingBottom: 200, paddingLeft: 60 },
-        animationDuration: 1000,
-      });
+      if (!_initialFitDone) {
+        _initialFitDone = true;
+        Animated.timing(routeFade, {
+          toValue: 1,
+          duration: 600,
+          useNativeDriver: true,
+        }).start();
+        const ne: [number, number] = [
+          Math.max(pickupCoord[0], destination.coordinate[0]) + 0.005,
+          Math.max(pickupCoord[1], destination.coordinate[1]) + 0.003,
+        ];
+        const sw: [number, number] = [
+          Math.min(pickupCoord[0], destination.coordinate[0]) - 0.005,
+          Math.min(pickupCoord[1], destination.coordinate[1]) - 0.003,
+        ];
+        cameraRef.current?.setCamera({
+          bounds: { ne, sw, paddingTop: 100, paddingRight: 60, paddingBottom: 200, paddingLeft: 60 },
+          animationDuration: 1000,
+        });
+      }
     } else {
+      _initialFitDone = false;
       Animated.timing(routeFade, {
         toValue: 0,
         duration: 200,
         useNativeDriver: true,
       }).start();
     }
-  }, [destination, routeFade, pickupCoord]);
+  }, [destination, pickupCoord]);
 
   // Fetch driving route when pickup or destination changes
   useEffect(() => {
