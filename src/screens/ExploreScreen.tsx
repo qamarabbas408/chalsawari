@@ -73,7 +73,6 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const [pickupCoord, setPickupCoord] = useState<[number, number]>(_persistedPickupCoord);
   const [pickupLabel, setPickupLabel] = useState(_persistedPickupLabel);
   const [destination, setDestination] = useState<{ name: string; address: string; coordinate: [number, number]; icon: string } | null>(_persistedDestination);
-  const [locationBlocked, setLocationBlocked] = useState(false);
   const [selectedRide, setSelectedRide] = useState<string | null>(null);
   const [routeInfo, setRouteInfo] = useState<{ distance: number; duration: number } | null>(null);
   const [routeGeometry, setRouteGeometry] = useState<[number, number][] | null>(null);
@@ -87,11 +86,6 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     Geolocation.getCurrentPosition(
       (pos: any) => {
         const coord: [number, number] = [pos.coords.longitude, pos.coords.latitude];
-        if (!isInServiceArea(coord)) {
-          setLocationBlocked(true);
-        } else {
-          setLocationBlocked(false);
-        }
         setPickupCoord(coord);
         reverseGeocode(coord).then(setPickupLabel);
       },
@@ -107,11 +101,6 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   useEffect(() => {
     if (route?.params?.selectedCoordinate && route?.params?.pickerMode === 'pickup') {
       const coord = route.params.selectedCoordinate as [number, number];
-      if (!isInServiceArea(coord)) {
-        setLocationBlocked(true);
-      } else {
-        setLocationBlocked(false);
-      }
       setPickupCoord(coord);
       reverseGeocode(coord).then(setPickupLabel);
     } else if (route?.params?.selectedCoordinate && route?.params?.pickerMode === 'destination') {
@@ -263,11 +252,6 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     Geolocation.getCurrentPosition(
       (pos: any) => {
         const coord: [number, number] = [pos.coords.longitude, pos.coords.latitude];
-        if (!isInServiceArea(coord)) {
-          setLocationBlocked(true);
-        } else {
-          setLocationBlocked(false);
-        }
         _persistedPickupCoord = coord;
         _persistedPickupLabel = 'Current location';
         setPickupCoord(coord);
@@ -298,6 +282,10 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
       cameraRef.current?.setCamera({ zoomLevel: Math.max(zoom - 1, 2), animationDuration: 300 });
     } catch {}
   }, []);
+
+  const pickupBlocked = !isInServiceArea(pickupCoord);
+  const destBlocked = destination ? !isInServiceArea(destination.coordinate) : false;
+  const blocked = pickupBlocked || destBlocked;
 
   const routeGeoJSON = destination && routeGeometry
     ? {
@@ -427,18 +415,18 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
             onPress={() => navigation.navigate('LocationPicker', { mode: 'pickup', initialCoordinate: pickupCoord })}
           >
             <View style={styles.inputDotCol}>
-              {locationBlocked ? (
+              {pickupBlocked ? (
                 <View style={styles.pickupDotBlocked} />
               ) : (
                 <View style={styles.pickupDot} />
               )}
             </View>
             <View style={styles.inputField}>
-              <Text style={[styles.inputLabel, locationBlocked && styles.inputLabelWarning]}>
-                {locationBlocked ? 'OUTSIDE SERVICE AREA' : 'Pickup'}
+              <Text style={[styles.inputLabel, pickupBlocked && styles.inputLabelWarning]}>
+                {pickupBlocked ? 'OUTSIDE SERVICE AREA' : 'Pickup'}
               </Text>
               <View style={styles.destValueRow}>
-                <Text style={[styles.inputValue, locationBlocked && styles.inputValueWarning]} numberOfLines={1}>{pickupLabel}</Text>
+                <Text style={[styles.inputValue, pickupBlocked && styles.inputValueWarning]} numberOfLines={1}>{pickupLabel}</Text>
                 <TouchableOpacity onPress={handleClearPickup} activeOpacity={0.7}>
                   <Text style={styles.clearBtn}>✕</Text>
                 </TouchableOpacity>
@@ -482,30 +470,42 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           bounces={false}
         >
           {/* Blocked mode: out-of-area warning */}
-          {locationBlocked && (
+          {blocked && (
             <View style={styles.blockedCard}>
               <Text style={styles.blockedIcon}>🚫</Text>
               <Text style={styles.blockedTitle}>Outside Service Area</Text>
               <Text style={styles.blockedMessage}>
-                Chalsawari is only available in the Gilgit region. Set your
-                pickup location to Gilgit to continue.
+                {pickupBlocked && destBlocked
+                  ? 'Both your pickup and destination are outside the Gilgit service area.'
+                  : pickupBlocked
+                    ? 'Your pickup location is outside the Gilgit service area.'
+                    : 'Your destination is outside the Gilgit service area.'}
               </Text>
-              <TouchableOpacity
-                style={styles.blockedBtn}
-                activeOpacity={0.85}
-                onPress={() => {
-                  setLocationBlocked(false);
-                  setPickupCoord(GILGIT_COORDS);
-                  setPickupLabel('Gilgit (approx.)');
-                }}
-              >
-                <Text style={styles.blockedBtnText}>Set Pickup to Gilgit</Text>
-              </TouchableOpacity>
+              {pickupBlocked ? (
+                <TouchableOpacity
+                  style={styles.blockedBtn}
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    setPickupCoord(GILGIT_COORDS);
+                    setPickupLabel('Gilgit (approx.)');
+                  }}
+                >
+                  <Text style={styles.blockedBtnText}>Set Pickup to Gilgit</Text>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  style={styles.blockedBtn}
+                  activeOpacity={0.85}
+                  onPress={handleClearDestination}
+                >
+                  <Text style={styles.blockedBtnText}>Change Destination</Text>
+                </TouchableOpacity>
+              )}
             </View>
           )}
 
           {/* Default mode: quick actions + places */}
-          {!locationBlocked && !destination && (
+          {!blocked && !destination && (
             <>
               <View style={styles.quickRow}>
                 <TouchableOpacity style={styles.quickBtn} activeOpacity={0.8}>
@@ -569,7 +569,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           )}
 
           {/* Route mode: ride options */}
-          {!locationBlocked && destination && (
+          {!blocked && destination && (
             <>
               {/* Route summary */}
               {routeInfo && (
