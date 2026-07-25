@@ -116,8 +116,8 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
         ref={mapRef}
         style={styles.map}
         styleURL={mapStyle === 'satellite' ? 'mapbox://styles/mapbox/satellite-streets-v12' : 'mapbox://styles/mapbox/light-v11'}
-        onRegionDidChange={handleMapRegionChange}
-        onRegionWillChange={() => setIsDragging(true)}
+        onMapIdle={handleMapRegionChange}
+        onCameraChanged={() => setIsDragging(true)}
         onDidFinishLoadingMap={() => setIsDragging(false)}
         scaleBarEnabled={false}
         zoomEnabled
