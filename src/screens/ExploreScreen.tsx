@@ -482,7 +482,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           bounces={false}
         >
           {/* Blocked mode: out-of-area warning */}
-          {locationBlocked && !destination && (
+          {locationBlocked && (
             <View style={styles.blockedCard}>
               <Text style={styles.blockedIcon}>🚫</Text>
               <Text style={styles.blockedTitle}>Outside Service Area</Text>
@@ -569,7 +569,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           )}
 
           {/* Route mode: ride options */}
-          {destination && (
+          {!locationBlocked && destination && (
             <>
               {/* Route summary */}
               {routeInfo && (
