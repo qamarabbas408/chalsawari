@@ -12,10 +12,15 @@ import { MapView, Camera, UserLocation, ShapeSource, LineLayer, PointAnnotation 
 import GlobalFonts from '../styles/GlobalFonts';
 import Sidebar from '../components/Sidebar';
 import { reverseGeocode } from '../utils/AppUtils';
+
 const ORANGE = '#f97316';
 const TEAL = '#00635A';
 const WHITE = '#FFFFFF';
 const GILGIT_COORDS: [number, number] = [74.31245, 35.91869];
+
+// Persist pickup across remounts (React Navigation may remount ExploreScreen)
+let _persistedPickupCoord: [number, number] = GILGIT_COORDS;
+let _persistedPickupLabel: string = 'Current location';
 
 const RIDE_OPTIONS = [
   { id: 'ride', icon: '🚗', label: 'Ride', desc: 'Everyday rides', eta: '2 min', price: 'PKR 350' },
@@ -57,8 +62,8 @@ interface ExploreScreenProps {
 export default function ExploreScreen({ navigation, route }: ExploreScreenProps) {
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const [sidebarVisible, setSidebarVisible] = useState(false);
-  const [pickupCoord, setPickupCoord] = useState<[number, number]>(GILGIT_COORDS);
-  const [pickupLabel, setPickupLabel] = useState('Current location');
+  const [pickupCoord, setPickupCoord] = useState<[number, number]>(_persistedPickupCoord);
+  const [pickupLabel, setPickupLabel] = useState(_persistedPickupLabel);
   const [destination, setDestination] = useState<{ name: string; address: string; coordinate: [number, number]; icon: string } | null>(null);
   const [selectedRide, setSelectedRide] = useState<string | null>(null);
   const [routeInfo, setRouteInfo] = useState<{ distance: number; duration: number } | null>(null);
@@ -67,37 +72,61 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const mapRef = useRef<MapView>(null);
   const cameraRef = useRef<any>(null);
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const hasDestinationRef = useRef(false);
+  const userManuallySetPickup = useRef(false);
 
-  // Get current device location on mount
+  // Sync ref synchronously during render (before any native onCameraChanged fires)
+  if (route?.params?.selectedCoordinate && route?.params?.pickerMode === 'destination') {
+    if (!hasDestinationRef.current) {
+      hasDestinationRef.current = true;
+      console.log('[Explore] hasDestinationRef set TRUE (sync render)');
+    }
+  }
+
+  // Get current device location on mount (one-time, not continuous)
   useEffect(() => {
     const geo = (global as any).navigator?.geolocation;
-    if (!geo) return;
-    const watchId = geo.watchPosition(
+    if (!geo) { console.log('[Explore] No geolocation available'); return; }
+    console.log('[Explore] getCurrentPosition called');
+    geo.getCurrentPosition(
       (pos: any) => {
         const coord: [number, number] = [pos.coords.longitude, pos.coords.latitude];
+        console.log('[Explore] getCurrentPosition SUCCESS:', coord, 'userManuallySetPickup:', userManuallySetPickup.current);
+        if (userManuallySetPickup.current) return;
         setPickupCoord(coord);
         reverseGeocode(coord).then(setPickupLabel);
       },
       (err: any) => {
-        console.warn('Location error:', err);
-        // Fallback to Gilgit if location unavailable
+        console.log('[Explore] getCurrentPosition ERROR:', err.message, 'userManuallySetPickup:', userManuallySetPickup.current);
+        if (userManuallySetPickup.current) return;
         setPickupCoord(GILGIT_COORDS);
         setPickupLabel('Gilgit (approx.)');
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 },
     );
-    return () => geo.clearWatch(watchId);
   }, []);
   useEffect(() => {
-    if (route?.params?.selectedCoordinate && route?.params?.pickerMode === 'destination') {
+    if (route?.params?.selectedCoordinate && route?.params?.pickerMode === 'pickup') {
       const coord = route.params.selectedCoordinate as [number, number];
+      console.log('[Explore] Pickup received from LocationPicker:', coord);
+      userManuallySetPickup.current = true;
+      setPickupCoord(coord);
+      reverseGeocode(coord).then(setPickupLabel);
+    } else if (route?.params?.selectedCoordinate && route?.params?.pickerMode === 'destination') {
+      const coord = route.params.selectedCoordinate as [number, number];
+      console.log('[Explore] Destination received from LocationPicker:', coord);
+      setDestination({
+        name: `${coord[1].toFixed(4)}, ${coord[0].toFixed(4)}`,
+        address: `${coord[1].toFixed(4)}, ${coord[0].toFixed(4)}`,
+        coordinate: coord,
+        icon: '📍',
+      });
       reverseGeocode(coord).then((name) => {
-        setDestination({
+        setDestination((prev) => prev ? {
+          ...prev,
           name,
           address: name,
-          coordinate: coord,
-          icon: '📍',
-        });
+        } : null);
       });
     }
   }, [route?.params?.selectedCoordinate, route?.params?.pickerMode, route?.params?.selectedLabel]);
@@ -127,6 +156,20 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     };
   }, []);
+
+  // Keep pickup label in sync whenever pickupCoord changes
+  useEffect(() => {
+    console.log('[Explore] pickupCoord CHANGED:', pickupCoord);
+    _persistedPickupCoord = pickupCoord;
+    setPickupLabel(`${pickupCoord[1].toFixed(4)}, ${pickupCoord[0].toFixed(4)}`);
+    const timer = setTimeout(() => {
+      reverseGeocode(pickupCoord).then((name) => {
+        _persistedPickupLabel = name;
+        setPickupLabel(name);
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [pickupCoord]);
 
   useEffect(() => {
     if (destination) {
@@ -166,31 +209,41 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     }
     const token = 'MAPBOX_TOKEN_REMOVED';
     const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${pickupCoord[0]},${pickupCoord[1]};${destination.coordinate[0]},${destination.coordinate[1]}?access_token=${token}&geometries=geojson&overview=full`;
+    console.log('[Explore] Fetching route — pickup:', pickupCoord, 'destination:', destination.coordinate);
     fetch(url)
       .then(res => res.json())
       .then(data => {
         const route = data.routes?.[0];
         if (route) {
+          console.log('[Explore] Route fetched — distance:', route.distance, 'duration:', route.duration);
           setRouteInfo({ distance: route.distance, duration: route.duration });
           if (route.geometry?.coordinates) {
             setRouteGeometry(route.geometry.coordinates);
           }
+        } else {
+          console.log('[Explore] No routes returned');
         }
       })
       .catch(() => {
+        console.log('[Explore] Route fetch FAILED');
         setRouteInfo(null);
         setRouteGeometry(null);
       });
   }, [pickupCoord, destination]);
 
   const handleMapCameraChanged = useCallback(async () => {
-    if (destination || !mapRef.current) return;
+    if (hasDestinationRef.current || !mapRef.current) {
+      if (hasDestinationRef.current) console.log('[Explore] onCameraChanged BLOCKED — hasDestinationRef is true');
+      return;
+    }
     try {
       const center = await mapRef.current.getCenter();
       if (center) {
         const coord = center as [number, number];
+        console.log('[Explore] onCameraChanged updating pickup to:', coord);
+        userManuallySetPickup.current = true;
         setPickupCoord(coord);
-        // Debounce reverse geocoding - only call when user stops dragging
+        setPickupLabel(`${coord[1].toFixed(4)}, ${coord[0].toFixed(4)}`);
         if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
         debounceTimerRef.current = setTimeout(() => {
           reverseGeocode(coord).then(setPickupLabel);
@@ -199,9 +252,10 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     } catch (e) {
       // silent
     }
-  }, [destination]);
+  }, []);
 
   const handleSelectPlace = useCallback((place: { label: string; address: string; coordinate: [number, number]; icon: string }) => {
+    hasDestinationRef.current = true;
     setDestination({
       name: place.label,
       address: place.address,
@@ -211,6 +265,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   }, []);
 
   const handleClearDestination = useCallback(() => {
+    hasDestinationRef.current = false;
     setDestination(null);
     setSelectedRide(null);
     setRouteInfo(null);
@@ -255,8 +310,9 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
         <MapView
           ref={mapRef}
           style={styles.map}
-          styleURL="mapbox://styles/mapbox/dark-v11"
+          styleURL="mapbox://styles/mapbox/light-v11"
           onCameraChanged={handleMapCameraChanged}
+          scaleBarEnabled={false}
           zoomEnabled
           scrollEnabled
           pitchEnabled
@@ -265,7 +321,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
         <Camera
           ref={cameraRef}
           defaultSettings={{
-            zoomLevel: 14,
+            zoomLevel: 16,
             centerCoordinate: pickupCoord,
           }}
         />
@@ -359,8 +415,12 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
 
         {/* Pickup / Destination input block */}
         <View style={styles.inputBlock}>
-          {/* Pickup input — read-only, reflects center pin position */}
-          <View style={styles.inputRow}>
+          {/* Pickup input — tap to change pickup */}
+          <TouchableOpacity
+            style={styles.inputRow}
+            activeOpacity={0.85}
+            onPress={() => navigation.navigate('LocationPicker', { mode: 'pickup', initialCoordinate: pickupCoord })}
+          >
             <View style={styles.inputDotCol}>
               <View style={styles.pickupDot} />
             </View>
@@ -369,7 +429,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
               <Text style={styles.inputValue} numberOfLines={1}>{pickupLabel}</Text>
             </View>
             <Text style={styles.inputChevron}>⌄</Text>
-          </View>
+          </TouchableOpacity>
 
           {/* Dotted connector line */}
           <View style={styles.dottedCol}>

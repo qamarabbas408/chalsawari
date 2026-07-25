@@ -110,10 +110,11 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
       <MapView
         ref={mapRef}
         style={styles.map}
-        styleURL="mapbox://styles/mapbox/dark-v11"
+        styleURL="mapbox://styles/mapbox/light-v11"
         onRegionDidChange={handleMapRegionChange}
         onRegionWillChange={() => setIsDragging(true)}
         onDidFinishLoadingMap={() => setIsDragging(false)}
+        scaleBarEnabled={false}
         zoomEnabled
         scrollEnabled
         pitchEnabled
@@ -122,7 +123,7 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
         <Camera
           ref={cameraRef}
           defaultSettings={{
-            zoomLevel: 15,
+            zoomLevel: 16,
             centerCoordinate: centerCoord,
           }}
         />
@@ -304,7 +305,7 @@ const styles = StyleSheet.create({
   },
   coordBadge: {
     position: 'absolute',
-    top: 110,
+    top: 155,
     alignSelf: 'center',
     backgroundColor: 'rgba(15,23,42,0.8)',
     borderRadius: 12,
