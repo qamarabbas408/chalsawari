@@ -1,13 +1,13 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
+import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
-  ScrollView,
   Platform,
   Animated,
 } from 'react-native';
+import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { MapView, Camera, UserLocation, ShapeSource, LineLayer, PointAnnotation } from '@rnmapbox/maps';
 import { useSelector, useDispatch } from 'react-redux';
 import GlobalFonts from '../styles/GlobalFonts';
@@ -22,6 +22,8 @@ const ORANGE = '#f97316';
 const TEAL = '#00635A';
 const WHITE = '#FFFFFF';
 const GILGIT_COORDS: [number, number] = [74.31245, 35.91869];
+
+const COLLAPSED_HEIGHT = 220;
 
 // Persist pickup across remounts (React Navigation may remount ExploreScreen)
 let _persistedPickupCoord: [number, number] = GILGIT_COORDS;
@@ -82,6 +84,23 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const routeFade = useRef(new Animated.Value(0)).current;
   const mapRef = useRef<MapView>(null);
   const cameraRef = useRef<any>(null);
+  const bottomSheetRef = useRef<BottomSheet>(null);
+  const [sheetExpanded, setSheetExpanded] = useState(false);
+  const [mapLoading, setMapLoading] = useState(true);
+
+  const handleMapLoaded = useCallback(() => {
+    setMapLoading(false);
+    cameraRef.current?.setCamera({
+      zoomLevel: 16,
+      animationDuration: 800,
+    });
+  }, []);
+
+  const snapPoints = useMemo(() => [COLLAPSED_HEIGHT, '75%'], []);
+
+  const handleSheetChange = useCallback((index: number) => {
+    setSheetExpanded(index === 1);
+  }, []);
 
   // Get current device location on mount (one-time, not continuous)
   useEffect(() => {
@@ -311,107 +330,114 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
 
   return (
     <View style={styles.container}>
-      {/* Map area — top 60% */}
-      <View style={styles.mapArea}>
-        <MapView
-          ref={mapRef}
-          style={styles.map}
-          styleURL={mapStyle === 'light' ? 'mapbox://styles/mapbox/light-v11' : 'mapbox://styles/mapbox/satellite-streets-v12'}
-          scaleBarEnabled={false}
-          zoomEnabled
-          scrollEnabled
-          pitchEnabled
-          rotateEnabled
-        >
-        <Camera
-          ref={cameraRef}
-          defaultSettings={{
-            zoomLevel: 16.5,
-            centerCoordinate: pickupCoord,
-          }}
-        />
-          <UserLocation visible />
+      <MapView
+        ref={mapRef}
+        style={styles.map}
+        styleURL={mapStyle === 'light' ? 'mapbox://styles/mapbox/light-v11' : 'mapbox://styles/mapbox/satellite-streets-v12'}
+        scaleBarEnabled={false}
+        zoomEnabled
+        scrollEnabled
+        pitchEnabled
+        rotateEnabled
+        onDidFinishLoadingMap={handleMapLoaded}
+      >
+      <Camera
+        ref={cameraRef}
+        defaultSettings={{
+          zoomLevel: 11,
+          centerCoordinate: pickupCoord,
+        }}
+      />
+        <UserLocation visible />
 
-          {destination && routeGeoJSON && (
-            <ShapeSource id="route-source" shape={routeGeoJSON}>
-              <LineLayer
-                id="route-line"
-                style={{
-                  lineColor: ORANGE,
-                  lineWidth: 4,
-                  lineCap: 'round',
-                  lineJoin: 'round',
-                }}
-              />
-            </ShapeSource>
-          )}
+        {destination && routeGeoJSON && (
+          <ShapeSource id="route-source" shape={routeGeoJSON}>
+            <LineLayer
+              id="route-line"
+              style={{
+                lineColor: ORANGE,
+                lineWidth: 4,
+                lineCap: 'round',
+                lineJoin: 'round',
+              }}
+            />
+          </ShapeSource>
+        )}
 
-          {/* Pickup marker A — always visible */}
-          <PointAnnotation id="pickup-marker" coordinate={pickupCoord}>
+        {/* Pickup marker A — always visible */}
+        <PointAnnotation id="pickup-marker" coordinate={pickupCoord}>
+          <View style={styles.mapPin}>
+            <View style={[styles.mapPinCircle, { backgroundColor: TEAL }]}>
+              <View style={styles.mapPinDot} />
+            </View>
+            <View style={[styles.mapPinLine, { backgroundColor: TEAL }]} />
+            <View style={styles.mapPinShadow} />
+          </View>
+        </PointAnnotation>
+
+        {/* Destination marker B — visible only when set */}
+        {destination && (
+          <PointAnnotation id="dest-marker" coordinate={destination.coordinate}>
             <View style={styles.mapPin}>
-              <View style={[styles.mapPinCircle, { backgroundColor: TEAL }]}>
+              <View style={styles.mapPinCircle}>
                 <View style={styles.mapPinDot} />
               </View>
-              <View style={[styles.mapPinLine, { backgroundColor: TEAL }]} />
+              <View style={styles.mapPinLine} />
               <View style={styles.mapPinShadow} />
             </View>
           </PointAnnotation>
+        )}
+      </MapView>
 
-          {/* Destination marker B — visible only when set */}
-          {destination && (
-            <PointAnnotation id="dest-marker" coordinate={destination.coordinate}>
-              <View style={styles.mapPin}>
-                <View style={styles.mapPinCircle}>
-                  <View style={styles.mapPinDot} />
-                </View>
-                <View style={styles.mapPinLine} />
-                <View style={styles.mapPinShadow} />
-              </View>
-            </PointAnnotation>
-          )}
-        </MapView>
+      {/* Loading overlay */}
+      {mapLoading && <View style={styles.mapLoadingOverlay} />}
 
-        {/* Map style toggle */}
-        <TouchableOpacity
-          style={styles.mapStyleToggle}
-          activeOpacity={0.7}
-          onPress={() => dispatch(toggleMapStyle())}
-        >
-          <Text style={styles.mapStyleToggleText}>{mapStyle === 'light' ? '🛰️' : '🌍'}</Text>
+      {/* Top bar */}
+      <View style={styles.topBar}>
+        <View style={styles.topBarLeft}>
+          <TouchableOpacity
+            style={styles.profileBtn}
+            activeOpacity={0.7}
+            onPress={() => setSidebarVisible(true)}
+          >
+            <Text style={styles.profileInitial}>Q</Text>
+          </TouchableOpacity>
+        </View>
+        <TouchableOpacity style={styles.topBarRight} activeOpacity={0.7}>
+          <Text style={styles.topBarIcon}>🔔</Text>
         </TouchableOpacity>
-
-        {/* Zoom controls */}
-        <View style={styles.zoomControls}>
-          <TouchableOpacity style={styles.zoomBtn} activeOpacity={0.7} onPress={handleZoomIn}>
-            <Text style={styles.zoomBtnText}>+</Text>
-          </TouchableOpacity>
-          <View style={styles.zoomDivider} />
-          <TouchableOpacity style={styles.zoomBtn} activeOpacity={0.7} onPress={handleZoomOut}>
-            <Text style={styles.zoomBtnText}>−</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Top bar */}
-        <View style={styles.topBar}>
-          <View style={styles.topBarLeft}>
-            <TouchableOpacity
-              style={styles.profileBtn}
-              activeOpacity={0.7}
-              onPress={() => setSidebarVisible(true)}
-            >
-              <Text style={styles.profileInitial}>Q</Text>
-            </TouchableOpacity>
-          </View>
-          <TouchableOpacity style={styles.topBarRight} activeOpacity={0.7}>
-            <Text style={styles.topBarIcon}>🔔</Text>
-          </TouchableOpacity>
-        </View>
       </View>
 
-      {/* Bottom sheet — bottom 40% */}
-      <View style={styles.bottomSheet}>
-        <View style={styles.sheetHandle} />
+      {/* Map style toggle */}
+      <TouchableOpacity
+        style={[styles.mapStyleToggle, sheetExpanded && { opacity: 0 }]}
+        activeOpacity={0.7}
+        onPress={() => dispatch(toggleMapStyle())}
+      >
+        <Text style={styles.mapStyleToggleText}>{mapStyle === 'light' ? '🛰️' : '🌍'}</Text>
+      </TouchableOpacity>
 
+      {/* Zoom controls */}
+      <View style={[styles.zoomControls, sheetExpanded && { opacity: 0 }]}>
+        <TouchableOpacity style={styles.zoomBtn} activeOpacity={0.7} onPress={handleZoomIn}>
+          <Text style={styles.zoomBtnText}>+</Text>
+        </TouchableOpacity>
+        <View style={styles.zoomDivider} />
+        <TouchableOpacity style={styles.zoomBtn} activeOpacity={0.7} onPress={handleZoomOut}>
+          <Text style={styles.zoomBtnText}>−</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Draggable bottom sheet */}
+      <BottomSheet
+        ref={bottomSheetRef}
+        index={0}
+        snapPoints={snapPoints}
+        onChange={handleSheetChange}
+        backgroundStyle={styles.bottomSheet}
+        handleIndicatorStyle={styles.sheetHandle}
+        enablePanDownToClose={false}
+      >
         {/* Pickup / Destination input block */}
         <View style={styles.inputBlock}>
           {/* Pickup input — tap to change pickup */}
@@ -471,7 +497,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           </TouchableOpacity>
         </View>
 
-        <ScrollView
+        <BottomSheetScrollView
           showsVerticalScrollIndicator={false}
           bounces={false}
         >
@@ -635,15 +661,14 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           )}
 
           <View style={{ height: 20 }} />
-        </ScrollView>
-      </View>
+        </BottomSheetScrollView>
+      </BottomSheet>
 
       <Sidebar
         isVisible={sidebarVisible}
         onClose={() => setSidebarVisible(false)}
         onNavigate={(screen: string) => console.log('Navigate to:', screen)}
       />
-
 
     </View>
   );
@@ -653,12 +678,13 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  mapArea: {
-    flex: 1,
-    position: 'relative',
-  },
   map: {
     ...StyleSheet.absoluteFillObject,
+  },
+  mapLoadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: '#0f172a',
+    zIndex: 1,
   },
   // Map pin (used inside PointAnnotation)
   mapPin: {
@@ -715,7 +741,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 20,
     paddingTop: Platform.OS === 'ios' ? 60 : 48,
-    zIndex: 10,
+    zIndex: 20,
   },
   topBarLeft: {
     flexDirection: 'row',
@@ -752,15 +778,8 @@ const styles = StyleSheet.create({
   },
   // Bottom sheet
   bottomSheet: {
-    flex: 1,
-    marginTop: -32,
     backgroundColor: '#0f172a',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
     paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 24,
-    zIndex: 5,
     ...Platform.select({
       ios: {
         shadowColor: '#000',
@@ -778,8 +797,6 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
     backgroundColor: 'rgba(255,255,255,0.2)',
-    alignSelf: 'center',
-    marginBottom: 16,
   },
   // Pickup / Destination input block
   inputBlock: {
@@ -866,8 +883,8 @@ const styles = StyleSheet.create({
   // Map style toggle
   mapStyleToggle: {
     position: 'absolute',
+    top: Platform.OS === 'ios' ? 120 : 100,
     right: 16,
-    bottom: 140,
     width: 44,
     height: 44,
     borderRadius: 22,
@@ -876,6 +893,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
+    zIndex: 20,
     ...Platform.select({
       ios: {
         shadowColor: '#000',
@@ -895,12 +913,13 @@ const styles = StyleSheet.create({
   zoomControls: {
     position: 'absolute',
     right: 16,
-    bottom: 36,
+    bottom: COLLAPSED_HEIGHT + 12,
     backgroundColor: 'rgba(15,23,42,0.8)',
     borderRadius: 12,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
     overflow: 'hidden',
+    zIndex: 20,
     ...Platform.select({
       ios: {
         shadowColor: '#000',
