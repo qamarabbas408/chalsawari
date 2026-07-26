@@ -71,13 +71,8 @@ export default function IntroScreen({ navigation }: any) {
       />
 
       <LinearGradient
-        colors={[
-          'rgba(15,23,42,0.7)',
-          'rgba(88,28,135,0.85)',
-          'rgba(88,28,135,0.95)',
-          'rgba(15,23,42,0.98)',
-        ]}
-        locations={[0, 0.3, 0.6, 1]}
+        colors={[AppColors.gradientDarkNavy, AppColors.gradientPurpleOverlay, AppColors.gradientPurple, AppColors.gradientDarkNavy]}
+        locations={[0, 0.25, 0.6, 1]}
         style={styles.overlay}
       />
 
@@ -178,8 +173,8 @@ const styles = StyleSheet.create({
   featureChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    borderRadius: 24,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 20,
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderWidth: 1,
