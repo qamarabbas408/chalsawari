@@ -80,3 +80,5 @@ yarn-error.log
 
 # API keys (create from tokens.example.ts)
 src/config/tokens.ts
+.gitignore
+SKILLS.md

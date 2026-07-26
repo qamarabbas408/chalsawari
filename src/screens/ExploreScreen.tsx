@@ -18,16 +18,18 @@ import type { RootState } from '../store';
 import { MAPBOX_ACCESS_TOKEN } from '../config/tokens';
 import Geolocation from '@react-native-community/geolocation';
 
-const ORANGE = '#f97316';
-const TEAL = '#00635A';
-const WHITE = '#FFFFFF';
+const ORANGE = '#e2984f'; // copper — destination, primary CTA
+const TEAL = '#5fa89c'; // sage-teal — pickup, secondary accent
+const WHITE = '#f7f3eb'; // warm off-white text
+const BG = '#17130f'; // near-black warm charcoal (matches map loading / sheet base)
 const GILGIT_COORDS: [number, number] = [74.31245, 35.91869];
 
 const COLLAPSED_HEIGHT = 220;
 
 // Persist pickup across remounts (React Navigation may remount ExploreScreen)
 let _persistedPickupCoord: [number, number] = GILGIT_COORDS;
-let _persistedPickupLabel: string = 'Current location';
+let _persistedPickupLabel: string = 'Set your pickup location';
+let _persistedPickupConfirmed = false;
 let _persistedDestination: { name: string; address: string; coordinate: [number, number]; icon: string } | null = null;
 let _initialFitDone = false;
 let _prevDestinationKey: string | null = null;
@@ -77,6 +79,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const [sidebarVisible, setSidebarVisible] = useState(false);
   const [pickupCoord, setPickupCoord] = useState<[number, number]>(_persistedPickupCoord);
   const [pickupLabel, setPickupLabel] = useState(_persistedPickupLabel);
+  const [pickupConfirmed, setPickupConfirmed] = useState(_persistedPickupConfirmed);
   const [destination, setDestination] = useState<{ name: string; address: string; coordinate: [number, number]; icon: string } | null>(_persistedDestination);
   const [selectedRide, setSelectedRide] = useState<string | null>(null);
   const [routeInfo, setRouteInfo] = useState<{ distance: number; duration: number } | null>(null);
@@ -87,6 +90,30 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const bottomSheetRef = useRef<BottomSheet>(null);
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [mapLoading, setMapLoading] = useState(true);
+  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const pulseRef = useRef<Animated.CompositeAnimation | null>(null);
+
+  const startPulse = useCallback(() => {
+    pulseRef.current?.stop();
+    pulseRef.current = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, { toValue: 0.3, duration: 1000, useNativeDriver: true }),
+        Animated.timing(pulseAnim, { toValue: 1, duration: 1000, useNativeDriver: true }),
+      ]),
+    );
+    pulseRef.current.start();
+  }, [pulseAnim]);
+
+  const stopPulse = useCallback(() => {
+    pulseRef.current?.stop();
+    pulseRef.current = null;
+  }, []);
+
+  // Start pulse on mount, stop when pickup is confirmed
+  useEffect(() => {
+    if (!pickupConfirmed) startPulse();
+    else stopPulse();
+  }, [pickupConfirmed, startPulse, stopPulse]);
 
   const handleMapLoaded = useCallback(() => {
     setMapLoading(false);
@@ -125,6 +152,8 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     if (route?.params?.selectedCoordinate && route?.params?.pickerMode === 'pickup') {
       const coord = route.params.selectedCoordinate as [number, number];
       setPickupCoord(coord);
+      setPickupConfirmed(true);
+      _persistedPickupConfirmed = true;
       reverseGeocode(coord).then(setPickupLabel);
     } else if (route?.params?.selectedCoordinate && route?.params?.pickerMode === 'destination') {
       const coord = route.params.selectedCoordinate as [number, number];
@@ -147,7 +176,9 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   // Keep pickup label in sync whenever pickupCoord changes
   useEffect(() => {
     _persistedPickupCoord = pickupCoord;
-    setPickupLabel(`${pickupCoord[1].toFixed(4)}, ${pickupCoord[0].toFixed(4)}`);
+    if (!pickupConfirmed) return;
+    const coordsLabel = `${pickupCoord[1].toFixed(4)}, ${pickupCoord[0].toFixed(4)}`;
+    if (!pickupLabel.startsWith('Set')) setPickupLabel(coordsLabel);
     const timer = setTimeout(() => {
       reverseGeocode(pickupCoord).then((name) => {
         _persistedPickupLabel = name;
@@ -155,7 +186,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
       });
     }, 300);
     return () => clearTimeout(timer);
-  }, [pickupCoord]);
+  }, [pickupCoord, pickupConfirmed]);
 
   // Move camera to pickup when no destination is set
   useEffect(() => {
@@ -191,15 +222,15 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           useNativeDriver: true,
         }).start();
         const ne: [number, number] = [
-          Math.max(pickupCoord[0], destination.coordinate[0]) + 0.005,
-          Math.max(pickupCoord[1], destination.coordinate[1]) + 0.003,
+          Math.max(pickupCoord[0], destination.coordinate[0]) + 0.025,
+          Math.max(pickupCoord[1], destination.coordinate[1]) + 0.015,
         ];
         const sw: [number, number] = [
-          Math.min(pickupCoord[0], destination.coordinate[0]) - 0.005,
-          Math.min(pickupCoord[1], destination.coordinate[1]) - 0.003,
+          Math.min(pickupCoord[0], destination.coordinate[0]) - 0.025,
+          Math.min(pickupCoord[1], destination.coordinate[1]) - 0.015,
         ];
         cameraRef.current?.setCamera({
-          bounds: { ne, sw, paddingTop: 100, paddingRight: 60, paddingBottom: 200, paddingLeft: 60 },
+          bounds: { ne, sw, paddingTop: 130, paddingRight: 80, paddingBottom: COLLAPSED_HEIGHT + 50, paddingLeft: 80 },
           animationDuration: 1000,
         });
       }
@@ -274,19 +305,21 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   }, []);
 
   const handleClearPickup = useCallback(() => {
+    setPickupConfirmed(false);
+    _persistedPickupConfirmed = false;
     Geolocation.getCurrentPosition(
       (pos: any) => {
         const coord: [number, number] = [pos.coords.longitude, pos.coords.latitude];
         _persistedPickupCoord = coord;
-        _persistedPickupLabel = 'Current location';
+        _persistedPickupLabel = 'Set your pickup location';
         setPickupCoord(coord);
-        setPickupLabel('Current location');
+        setPickupLabel('Set your pickup location');
       },
       () => {
         _persistedPickupCoord = GILGIT_COORDS;
-        _persistedPickupLabel = 'Current location';
+        _persistedPickupLabel = 'Set your pickup location';
         setPickupCoord(GILGIT_COORDS);
-        setPickupLabel('Current location');
+        setPickupLabel('Set your pickup location');
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 },
     );
@@ -311,6 +344,13 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const pickupBlocked = !isInServiceArea(pickupCoord);
   const destBlocked = destination ? !isInServiceArea(destination.coordinate) : false;
   const blocked = pickupBlocked || destBlocked;
+
+  // Expand sheet when blocked so the warning card is visible
+  useEffect(() => {
+    if (blocked) {
+      bottomSheetRef.current?.snapToIndex(1);
+    }
+  }, [blocked]);
 
   const routeGeoJSON = destination && routeGeometry
     ? {
@@ -364,18 +404,20 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           </ShapeSource>
         )}
 
-        {/* Pickup marker A — always visible */}
-        <PointAnnotation id="pickup-marker" coordinate={pickupCoord}>
-          <View style={styles.mapPin}>
-            <View style={[styles.mapPinCircle, { backgroundColor: TEAL }]}>
-              <View style={styles.mapPinDot} />
+        {/* Pickup marker — shown when user has explicitly confirmed a pickup location */}
+        {pickupConfirmed && (
+          <PointAnnotation id="pickup-marker" coordinate={pickupCoord}>
+            <View style={styles.mapPin}>
+              <View style={[styles.mapPinCircle, { backgroundColor: TEAL }]}>
+                <View style={styles.mapPinDot} />
+              </View>
+              <View style={[styles.mapPinLine, { backgroundColor: TEAL }]} />
+              <View style={styles.mapPinShadow} />
             </View>
-            <View style={[styles.mapPinLine, { backgroundColor: TEAL }]} />
-            <View style={styles.mapPinShadow} />
-          </View>
-        </PointAnnotation>
+          </PointAnnotation>
+        )}
 
-        {/* Destination marker B — visible only when set */}
+        {/* Destination marker — shown only when a destination is set */}
         {destination && (
           <PointAnnotation id="dest-marker" coordinate={destination.coordinate}>
             <View style={styles.mapPin}>
@@ -437,34 +479,40 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
         backgroundStyle={styles.bottomSheet}
         handleIndicatorStyle={styles.sheetHandle}
         enablePanDownToClose={false}
+
       >
         {/* Pickup / Destination input block */}
-        <View style={styles.inputBlock}>
+        <Animated.View style={[styles.inputBlock, !pickupConfirmed && !pickupBlocked && { borderColor: pulseAnim.interpolate({ inputRange: [0.3, 1], outputRange: ['rgba(95,168,156,0.2)', 'rgba(95,168,156,0.6)'] }) }]}>
           {/* Pickup input — tap to change pickup */}
           <TouchableOpacity
-            style={styles.inputRow}
-            activeOpacity={0.85}
-            onPress={() => navigation.navigate('LocationPicker', { mode: 'pickup', initialCoordinate: pickupCoord })}
+            style={[styles.inputRow, blocked && styles.inputDisabled]}
+            activeOpacity={blocked ? 1 : 0.85}
+            disabled={blocked}
+            onPress={() => { stopPulse(); navigation.navigate('LocationPicker', { mode: 'pickup', initialCoordinate: pickupCoord }); }}
           >
             <View style={styles.inputDotCol}>
               {pickupBlocked ? (
                 <View style={styles.pickupDotBlocked} />
               ) : (
-                <View style={styles.pickupDot} />
+                <Animated.View style={[styles.pickupDot, !pickupConfirmed && { opacity: pulseAnim }]} />
               )}
             </View>
             <View style={styles.inputField}>
               <Text style={[styles.inputLabel, pickupBlocked && styles.inputLabelWarning]}>
-                {pickupBlocked ? 'OUTSIDE SERVICE AREA' : 'Pickup'}
+                {pickupBlocked ? 'OUTSIDE SERVICE AREA' : pickupConfirmed ? 'Pickup' : 'Set pickup'}
               </Text>
-              <View style={styles.destValueRow}>
-                <Text style={[styles.inputValue, pickupBlocked && styles.inputValueWarning]} numberOfLines={1}>{pickupLabel}</Text>
-                <TouchableOpacity onPress={handleClearPickup} activeOpacity={0.7}>
-                  <Text style={styles.clearBtn}>✕</Text>
-                </TouchableOpacity>
-              </View>
+              {pickupConfirmed ? (
+                <View style={styles.destValueRow}>
+                  <Text style={[styles.inputValue, pickupBlocked && styles.inputValueWarning]} numberOfLines={1}>{pickupLabel}</Text>
+                  <TouchableOpacity onPress={handleClearPickup} activeOpacity={0.7}>
+                    <Text style={styles.clearBtn}>✕</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <Text style={styles.inputPlaceholder}>Tap to set your pickup location</Text>
+              )}
             </View>
-            <Text style={styles.inputChevron}>⌄</Text>
+            <Text style={styles.inputChevron}>›</Text>
           </TouchableOpacity>
 
           {/* Dotted connector line */}
@@ -474,9 +522,10 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
 
           {/* Destination input */}
           <TouchableOpacity
-            style={styles.inputRow}
-            activeOpacity={0.85}
-            onPress={() => navigation.navigate('LocationPicker', { mode: 'destination', initialCoordinate: destination ? destination.coordinate : pickupCoord })}
+            style={[styles.inputRow, blocked && styles.inputDisabled]}
+            activeOpacity={blocked ? 1 : 0.85}
+            disabled={blocked}
+            onPress={() => { stopPulse(); navigation.navigate('LocationPicker', { mode: 'destination', initialCoordinate: destination ? destination.coordinate : pickupCoord }); }}
           >
             <View style={styles.inputDotCol}>
               <View style={styles.destDot} />
@@ -495,7 +544,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
               )}
             </View>
           </TouchableOpacity>
-        </View>
+        </Animated.View>
 
         <BottomSheetScrollView
           showsVerticalScrollIndicator={false}
@@ -504,14 +553,16 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           {/* Blocked mode: out-of-area warning */}
           {blocked && (
             <View style={styles.blockedCard}>
-              <Text style={styles.blockedIcon}>🚫</Text>
+              <View style={styles.blockedIconWrap}>
+                <Text style={styles.blockedIcon}>📍</Text>
+              </View>
               <Text style={styles.blockedTitle}>Outside Service Area</Text>
               <Text style={styles.blockedMessage}>
                 {pickupBlocked && destBlocked
-                  ? 'Both your pickup and destination are outside the Gilgit service area.'
+                  ? 'Both your pickup and destination are beyond our 10km Gilgit service area.'
                   : pickupBlocked
-                    ? 'Your pickup location is outside the Gilgit service area.'
-                    : 'Your destination is outside the Gilgit service area.'}
+                    ? 'Your pickup location is beyond our 10km Gilgit service area.'
+                    : 'Your destination is beyond our 10km Gilgit service area.'}
               </Text>
               {pickupBlocked ? (
                 <TouchableOpacity
@@ -533,6 +584,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
                   <Text style={styles.blockedBtnText}>Change Destination</Text>
                 </TouchableOpacity>
               )}
+              <Text style={styles.blockedSecondary}>or choose a different location above</Text>
             </View>
           )}
 
@@ -541,19 +593,19 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
             <>
               <View style={styles.quickRow}>
                 <TouchableOpacity style={styles.quickBtn} activeOpacity={0.8}>
-                  <View style={[styles.quickIconBg, { backgroundColor: 'rgba(0,99,90,0.2)' }]}>
+                  <View style={[styles.quickIconBg, { backgroundColor: 'rgba(95,168,156,0.2)' }]}>
                     <Text style={styles.quickIcon}>🕐</Text>
                   </View>
                   <Text style={styles.quickLabel}>Schedule{'\n'}a ride</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.quickBtn} activeOpacity={0.8}>
-                  <View style={[styles.quickIconBg, { backgroundColor: 'rgba(99,102,241,0.15)' }]}>
+                  <View style={[styles.quickIconBg, { backgroundColor: 'rgba(196,120,90,0.15)' }]}>
                     <Text style={styles.quickIcon}>🔄</Text>
                   </View>
                   <Text style={styles.quickLabel}>Repeat{'\n'}last ride</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.quickBtn} activeOpacity={0.8}>
-                  <View style={[styles.quickIconBg, { backgroundColor: 'rgba(249,115,22,0.15)' }]}>
+                  <View style={[styles.quickIconBg, { backgroundColor: 'rgba(226,152,79,0.15)' }]}>
                     <Text style={styles.quickIcon}>📍</Text>
                   </View>
                   <Text style={styles.quickLabel}>Set pickup{'\n'}on map</Text>
@@ -568,7 +620,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
                   activeOpacity={0.8}
                   onPress={() => handleSelectPlace(item)}
                 >
-                  <View style={[styles.placeIconCircle, { backgroundColor: 'rgba(0,99,90,0.15)' }]}>
+                  <View style={[styles.placeIconCircle, { backgroundColor: 'rgba(95,168,156,0.15)' }]}>
                     <Text style={styles.placeIcon}>{item.icon}</Text>
                   </View>
                   <View style={styles.placeInfo}>
@@ -629,7 +681,12 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
                   onPress={() => setSelectedRide(option.id)}
                 >
                   <View style={styles.rideRowLeft}>
-                    <Text style={styles.rideRowIcon}>{option.icon}</Text>
+                    <View style={[
+                      styles.rideRowIconBg,
+                      selectedRide === option.id && styles.rideRowIconBgSelected,
+                    ]}>
+                      <Text style={styles.rideRowIcon}>{option.icon}</Text>
+                    </View>
                     <View style={styles.rideRowInfo}>
                       <View style={styles.rideRowTop}>
                         <Text style={styles.rideRowLabel}>{option.label}</Text>
@@ -683,7 +740,7 @@ const styles = StyleSheet.create({
   },
   mapLoadingOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#0f172a',
+    backgroundColor: '#17130f',
     zIndex: 1,
   },
   // Map pin (used inside PointAnnotation)
@@ -752,11 +809,11 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: 'rgba(15,23,42,0.7)',
+    backgroundColor: 'rgba(21,17,13,0.7)',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: 'rgba(247,243,235,0.1)',
   },
   topBarIcon: {
     fontSize: 20,
@@ -769,7 +826,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.15)',
+    borderColor: 'rgba(247,243,235,0.15)',
   },
   profileInitial: {
     fontFamily: GlobalFonts.Montserrat.Bold,
@@ -778,14 +835,18 @@ const styles = StyleSheet.create({
   },
   // Bottom sheet
   bottomSheet: {
-    backgroundColor: '#0f172a',
+    backgroundColor: '#1c1712',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderTopWidth: 1,
+    borderColor: 'rgba(247,243,235,0.07)',
     paddingHorizontal: 20,
     ...Platform.select({
       ios: {
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: -4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 12,
+        shadowOffset: { width: 0, height: -6 },
+        shadowOpacity: 0.35,
+        shadowRadius: 18,
       },
       android: {
         elevation: 16,
@@ -793,19 +854,20 @@ const styles = StyleSheet.create({
     }),
   },
   sheetHandle: {
-    width: 40,
+    width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: 'rgba(247,243,235,0.18)',
   },
   // Pickup / Destination input block
   inputBlock: {
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: 'rgba(247,243,235,0.045)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    borderRadius: 16,
+    borderColor: 'rgba(247,243,235,0.09)',
+    borderRadius: 20,
     paddingHorizontal: 14,
-    marginBottom: 20,
+    marginBottom: 22,
+    marginTop: 4,
   },
   inputRow: {
     flexDirection: 'row',
@@ -835,7 +897,7 @@ const styles = StyleSheet.create({
   inputLabel: {
     fontFamily: GlobalFonts.Inter.Medium,
     fontSize: 10,
-    color: 'rgba(255,255,255,0.35)',
+    color: 'rgba(247,243,235,0.35)',
     textTransform: 'uppercase',
     letterSpacing: 0.8,
     marginBottom: 2,
@@ -848,11 +910,11 @@ const styles = StyleSheet.create({
   inputPlaceholder: {
     fontFamily: GlobalFonts.Inter.Medium,
     fontSize: 14,
-    color: 'rgba(255,255,255,0.4)',
+    color: 'rgba(247,243,235,0.4)',
   },
   inputChevron: {
     fontSize: 14,
-    color: 'rgba(255,255,255,0.3)',
+    color: 'rgba(247,243,235,0.3)',
     marginLeft: 8,
   },
   destValueRow: {
@@ -862,7 +924,7 @@ const styles = StyleSheet.create({
   },
   clearBtn: {
     fontSize: 14,
-    color: 'rgba(255,255,255,0.3)',
+    color: 'rgba(247,243,235,0.3)',
     paddingHorizontal: 8,
     paddingVertical: 2,
   },
@@ -877,7 +939,7 @@ const styles = StyleSheet.create({
     width: 2,
     height: 24,
     borderLeftWidth: 1.5,
-    borderLeftColor: 'rgba(255,255,255,0.2)',
+    borderLeftColor: 'rgba(247,243,235,0.2)',
     borderStyle: 'dashed',
   },
   // Map style toggle
@@ -888,11 +950,11 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: 'rgba(15,23,42,0.8)',
+    backgroundColor: 'rgba(21,17,13,0.8)',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: 'rgba(247,243,235,0.1)',
     zIndex: 20,
     ...Platform.select({
       ios: {
@@ -914,10 +976,10 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 16,
     bottom: COLLAPSED_HEIGHT + 12,
-    backgroundColor: 'rgba(15,23,42,0.8)',
+    backgroundColor: 'rgba(21,17,13,0.8)',
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: 'rgba(247,243,235,0.1)',
     overflow: 'hidden',
     zIndex: 20,
     ...Platform.select({
@@ -946,7 +1008,7 @@ const styles = StyleSheet.create({
   },
   zoomDivider: {
     height: 1,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(247,243,235,0.1)',
     marginHorizontal: 6,
   },
   // Quick actions
@@ -958,9 +1020,9 @@ const styles = StyleSheet.create({
   quickBtn: {
     flex: 1,
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: 'rgba(247,243,235,0.05)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: 'rgba(247,243,235,0.08)',
     borderRadius: 16,
     paddingVertical: 16,
     paddingHorizontal: 6,
@@ -979,7 +1041,7 @@ const styles = StyleSheet.create({
   quickLabel: {
     fontFamily: GlobalFonts.Inter.Medium,
     fontSize: 11,
-    color: 'rgba(255,255,255,0.7)',
+    color: 'rgba(247,243,235,0.7)',
     textAlign: 'center',
     lineHeight: 15,
   },
@@ -987,7 +1049,7 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontFamily: GlobalFonts.Montserrat.SemiBold,
     fontSize: 15,
-    color: 'rgba(255,255,255,0.6)',
+    color: 'rgba(247,243,235,0.6)',
     marginBottom: 12,
   },
   // Route summary
@@ -995,7 +1057,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: 'rgba(247,243,235,0.05)',
     borderRadius: 14,
     paddingVertical: 14,
     paddingHorizontal: 20,
@@ -1014,18 +1076,18 @@ const styles = StyleSheet.create({
   routeSummaryLabel: {
     fontFamily: GlobalFonts.Inter.Medium,
     fontSize: 11,
-    color: 'rgba(255,255,255,0.4)',
+    color: 'rgba(247,243,235,0.4)',
   },
   routeSummaryDivider: {
     width: 1,
     height: 28,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(247,243,235,0.1)',
   },
   // Place items
   placeItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: 'rgba(247,243,235,0.05)',
     borderRadius: 14,
     padding: 12,
     marginBottom: 8,
@@ -1035,7 +1097,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(247,243,235,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1054,27 +1116,30 @@ const styles = StyleSheet.create({
   placeAddress: {
     fontFamily: GlobalFonts.Inter.Regular,
     fontSize: 11,
-    color: 'rgba(255,255,255,0.4)',
+    color: 'rgba(247,243,235,0.4)',
   },
   placeArrow: {
     fontFamily: GlobalFonts.Inter.Bold,
     fontSize: 20,
-    color: 'rgba(255,255,255,0.25)',
+    color: 'rgba(247,243,235,0.25)',
   },
   // Ride rows
   rideRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: 'rgba(247,243,235,0.045)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: 'rgba(247,243,235,0.08)',
+    borderLeftWidth: 3,
+    borderLeftColor: 'transparent',
     borderRadius: 16,
     padding: 14,
     marginBottom: 10,
   },
   rideRowSelected: {
-    backgroundColor: 'rgba(249,115,22,0.08)',
-    borderColor: 'rgba(249,115,22,0.3)',
+    backgroundColor: 'rgba(226,152,79,0.1)',
+    borderColor: 'rgba(226,152,79,0.25)',
+    borderLeftColor: ORANGE,
   },
   rideRowLeft: {
     flexDirection: 'row',
@@ -1082,8 +1147,19 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 12,
   },
+  rideRowIconBg: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(247,243,235,0.06)',
+  },
+  rideRowIconBgSelected: {
+    backgroundColor: 'rgba(226,152,79,0.16)',
+  },
   rideRowIcon: {
-    fontSize: 28,
+    fontSize: 22,
   },
   rideRowInfo: {
     flex: 1,
@@ -1100,7 +1176,7 @@ const styles = StyleSheet.create({
     color: WHITE,
   },
   rideRowEta: {
-    backgroundColor: 'rgba(249,115,22,0.15)',
+    backgroundColor: 'rgba(226,152,79,0.15)',
     borderRadius: 8,
     paddingHorizontal: 6,
     paddingVertical: 2,
@@ -1113,7 +1189,7 @@ const styles = StyleSheet.create({
   rideRowDesc: {
     fontFamily: GlobalFonts.Inter.Regular,
     fontSize: 12,
-    color: 'rgba(255,255,255,0.4)',
+    color: 'rgba(247,243,235,0.4)',
   },
   rideRowPrice: {
     fontFamily: GlobalFonts.Montserrat.Bold,
@@ -1126,13 +1202,13 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.25)',
+    borderColor: 'rgba(247,243,235,0.25)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   rideRadioSelected: {
     borderColor: ORANGE,
-    backgroundColor: 'rgba(249,115,22,0.15)',
+    backgroundColor: 'rgba(226,152,79,0.15)',
   },
   rideRadioDot: {
     width: 10,
@@ -1168,16 +1244,24 @@ const styles = StyleSheet.create({
   },
   // Service area blocked card (in-sheet)
   blockedCard: {
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: 'rgba(249,115,22,0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: 'rgba(249,115,22,0.15)',
     borderRadius: 20,
-    padding: 24,
+    padding: 28,
     alignItems: 'center',
   },
+  blockedIconWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: 'rgba(249,115,22,0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+  },
   blockedIcon: {
-    fontSize: 40,
-    marginBottom: 12,
+    fontSize: 26,
   },
   blockedTitle: {
     fontFamily: GlobalFonts.Montserrat.Bold,
@@ -1191,23 +1275,45 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: 'rgba(255,255,255,0.5)',
     textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: 20,
+    lineHeight: 19,
+    marginBottom: 24,
   },
   blockedBtn: {
-    backgroundColor: TEAL,
+    backgroundColor: ORANGE,
     borderRadius: 14,
-    paddingVertical: 13,
-    paddingHorizontal: 20,
-    minWidth: 180,
+    paddingVertical: 15,
+    paddingHorizontal: 28,
+    minWidth: 200,
     alignItems: 'center',
+    ...Platform.select({
+      ios: {
+        shadowColor: ORANGE,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 10,
+      },
+      android: {
+        elevation: 6,
+      },
+    }),
   },
   blockedBtnText: {
     fontFamily: GlobalFonts.Montserrat.Bold,
-    fontSize: 13,
+    fontSize: 14,
     color: WHITE,
+    letterSpacing: 0.2,
+  },
+  blockedSecondary: {
+    fontFamily: GlobalFonts.Inter.Medium,
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.3)',
+    marginTop: 16,
+    textAlign: 'center',
   },
   // Warning styling on pickup input
+  inputDisabled: {
+    opacity: 0.5,
+  },
   pickupDotBlocked: {
     width: 10,
     height: 10,

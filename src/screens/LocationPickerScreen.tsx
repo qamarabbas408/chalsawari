@@ -14,9 +14,9 @@ import GlobalFonts from '../styles/GlobalFonts';
 import { toggleMapStyle } from '../features/preferences/preferencesSlice';
 import type { RootState } from '../store';
 
-const ORANGE = '#f97316';
-const TEAL = '#00635A';
-const WHITE = '#FFFFFF';
+const ORANGE = '#e2984f';
+const TEAL = '#5fa89c';
+const WHITE = '#f7f3eb';
 const GILGIT_COORDS: [number, number] = [74.31245, 35.91869];
 
 interface LocationPickerScreenProps {
@@ -232,7 +232,7 @@ const styles = StyleSheet.create({
   pin: {
     width: 30,
     height: 30,
-    borderRadius: 16,
+    borderRadius: 15,
     backgroundColor: ORANGE,
     alignItems: 'center',
     justifyContent: 'center',
@@ -272,7 +272,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 110,
     alignSelf: 'center',
-    backgroundColor: 'rgba(15,23,42,0.85)',
+    backgroundColor: 'rgba(21,17,13,0.85)',
     borderRadius: 20,
     paddingHorizontal: 16,
     paddingVertical: 8,
@@ -280,7 +280,7 @@ const styles = StyleSheet.create({
   dragHintText: {
     fontFamily: GlobalFonts.Inter.Medium,
     fontSize: 13,
-    color: 'rgba(255,255,255,0.8)',
+    color: 'rgba(247,243,235,0.8)',
   },
   topBar: {
     position: 'absolute',
@@ -297,11 +297,11 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(15,23,42,0.8)',
+    backgroundColor: 'rgba(21,17,13,0.8)',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: 'rgba(247,243,235,0.1)',
   },
   backArrow: {
     fontSize: 20,
@@ -321,17 +321,17 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 155,
     alignSelf: 'center',
-    backgroundColor: 'rgba(15,23,42,0.8)',
-    borderRadius: 12,
+    backgroundColor: 'rgba(21,17,13,0.8)',
+    borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: 'rgba(247,243,235,0.08)',
   },
   coordText: {
     fontFamily: GlobalFonts.Inter.Medium,
     fontSize: 12,
-    color: 'rgba(255,255,255,0.6)',
+    color: 'rgba(247,243,235,0.6)',
   },
   mapStyleToggle: {
     position: 'absolute',
@@ -340,11 +340,11 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: 'rgba(15,23,42,0.8)',
+    backgroundColor: 'rgba(21,17,13,0.8)',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: 'rgba(247,243,235,0.1)',
     ...Platform.select({
       ios: {
         shadowColor: '#000',
@@ -364,10 +364,10 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 16,
     bottom: 116,
-    backgroundColor: 'rgba(15,23,42,0.8)',
+    backgroundColor: 'rgba(21,17,13,0.8)',
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: 'rgba(247,243,235,0.1)',
     overflow: 'hidden',
     ...Platform.select({
       ios: {
@@ -395,7 +395,7 @@ const styles = StyleSheet.create({
   },
   zoomDivider: {
     height: 1,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(247,243,235,0.1)',
     marginHorizontal: 6,
   },
   bottomBar: {
