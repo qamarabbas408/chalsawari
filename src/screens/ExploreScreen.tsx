@@ -143,7 +143,6 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const snapPoints = useMemo(() => [COLLAPSED_HEIGHT, '75%'], []);
 
   const handleSheetChange = useCallback((index: number) => {
-    console.log('[Sheet] onChange index:', index, index === 0 ? 'collapsed' : 'expanded');
     setSheetExpanded(index !== 0);
   }, []);
 
@@ -266,42 +265,36 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
 
   // Fetch driving route when pickup or destination changes
   useEffect(() => {
-    console.log('[Route] useEffect — pickup:', pickupCoord, 'destination:', destination?.coordinate);
     if (!destination) {
       setRouteInfo(null);
       setRouteGeometry(null);
       return;
     }
     const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${pickupCoord[0]},${pickupCoord[1]};${destination.coordinate[0]},${destination.coordinate[1]}?access_token=${MAPBOX_ACCESS_TOKEN}&geometries=geojson&overview=full`;
-    console.log('[Route] URL:', url);
     fetch(url)
       .then(res => {
         if (!res.ok) {
-          console.log('[Route] API error:', res.status, res.statusText);
           return null;
         }
         return res.json();
       })
       .then(data => {
         if (!data) { setRouteInfo(null); setRouteGeometry(null); return; }
-        if (data.code !== 'Ok') { console.log('[Route] API code:', data.code, data.message); setRouteInfo(null); setRouteGeometry(null); return; }
+        if (data.code !== 'Ok') { setRouteInfo(null); setRouteGeometry(null); return; }
         const route = data.routes?.[0];
         if (route) {
           setRouteInfo({ distance: route.distance, duration: route.duration });
           if (route.geometry?.coordinates) {
             setRouteGeometry(route.geometry.coordinates);
-            console.log('[Route] drawn —', route.geometry.coordinates.length, 'points');
           } else {
-            console.log('[Route] no geometry coordinates');
+            setRouteGeometry(null);
           }
         } else {
-          console.log('[Route] no routes in response');
           setRouteInfo(null);
           setRouteGeometry(null);
         }
       })
-      .catch((err) => {
-        console.log('[Route] fetch error:', err);
+      .catch(() => {
         setRouteInfo(null);
         setRouteGeometry(null);
       });
@@ -745,7 +738,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
       <Sidebar
         isVisible={sidebarVisible}
         onClose={() => setSidebarVisible(false)}
-        onNavigate={(screen: string) => console.log('Navigate to:', screen)}
+        onNavigate={(screen: string) => {}}
       />
 
     </View>
