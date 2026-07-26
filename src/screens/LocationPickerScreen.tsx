@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   Platform,
   Animated,
+  FlatList,
 } from 'react-native';
 import { MapView, Camera, UserLocation } from '@rnmapbox/maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -42,6 +43,15 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const bounceAnim = useRef(new Animated.Value(0)).current;
   const mode = route.params?.mode || 'destination';
+  const [activeTab, setActiveTab] = useState<'map' | 'recent'>('map');
+
+  const RECENT_PLACES = [
+    { icon: '🏠', label: 'Home', address: 'City Area, Gilgit', coordinate: [74.3386, 35.9225] as [number, number] },
+    { icon: '💼', label: 'Work', address: 'Main Bazaar, Gilgit', coordinate: [74.2962, 35.8820] as [number, number] },
+    { icon: '🏔️', label: 'Naltar Valley', address: 'Naltar, Gilgit-Baltistan', coordinate: [74.1750, 36.0530] as [number, number] },
+    { icon: '✈️', label: 'Gilgit Airport', address: 'Airport Road, Gilgit', coordinate: [74.4010, 35.9188] as [number, number] },
+    { icon: '🏥', label: 'DHQ Hospital', address: 'Hospital Road, Gilgit', coordinate: [74.3150, 35.9120] as [number, number] },
+  ];
 
   useEffect(() => {
     Animated.timing(fadeAnim, {
@@ -94,6 +104,18 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
     });
   };
 
+  const handleRecentSelect = (place: { label: string; address: string; coordinate: [number, number] }) => {
+    navigation.navigate({
+      name: 'Explore',
+      params: {
+        selectedCoordinate: place.coordinate,
+        selectedLabel: place.label,
+        pickerMode: mode,
+      },
+      merge: true,
+    });
+  };
+
   const handleZoomIn = useCallback(async () => {
     if (!mapRef.current) return;
     try {
@@ -112,10 +134,11 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
 
   return (
     <View style={styles.container}>
+      {/* Map — always rendered behind content */}
       <MapView
         ref={mapRef}
         style={styles.map}
-        styleURL={mapStyle === 'satellite' ? 'mapbox://styles/mapbox/satellite-streets-v12' : 'mapbox://styles/mapbox/light-v11'}
+        styleURL={mapStyle === 'light' ? 'mapbox://styles/mapbox/light-v11' : mapStyle === 'dark' ? 'mapbox://styles/mapbox/dark-v11' : 'mapbox://styles/mapbox/satellite-streets-v12'}
         onMapIdle={handleMapRegionChange}
         onCameraChanged={() => setIsDragging(true)}
         onDidFinishLoadingMap={() => setIsDragging(false)}
@@ -135,40 +158,46 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
         <UserLocation visible />
       </MapView>
 
-      {/* Center pin */}
-      <View style={styles.pinContainer} pointerEvents="none">
-        <Animated.View style={[styles.pinWrapper, { transform: [{ translateY: bounceAnim }] }]}>
-          <View style={[styles.pin, { backgroundColor: mode === 'pickup' ? TEAL : ORANGE, shadowColor: mode === 'pickup' ? TEAL : ORANGE }]}>
-            <View style={styles.pinDot} />
-          </View>
-          <View style={[styles.pinLine, { backgroundColor: mode === 'pickup' ? TEAL : ORANGE }]} />
-          <View style={styles.pinShadow} />
-        </Animated.View>
-      </View>
+      {/* Center pin — only show on Map tab */}
+      {activeTab === 'map' && (
+        <View style={styles.pinContainer} pointerEvents="none">
+          <Animated.View style={[styles.pinWrapper, { transform: [{ translateY: bounceAnim }] }]}>
+            <View style={[styles.pin, { backgroundColor: mode === 'pickup' ? TEAL : ORANGE, shadowColor: mode === 'pickup' ? TEAL : ORANGE }]}>
+              <View style={styles.pinDot} />
+            </View>
+            <View style={[styles.pinLine, { backgroundColor: mode === 'pickup' ? TEAL : ORANGE }]} />
+            <View style={styles.pinShadow} />
+          </Animated.View>
+        </View>
+      )}
 
-      {/* Map style toggle */}
-      <TouchableOpacity
-        style={styles.mapStyleToggle}
-        activeOpacity={0.7}
-        onPress={() => dispatch(toggleMapStyle())}
-      >
-        <Text style={styles.mapStyleToggleText}>{mapStyle === 'light' ? '🛰️' : '🌍'}</Text>
-      </TouchableOpacity>
+      {/* Map style toggle — only show on Map tab */}
+      {activeTab === 'map' && (
+        <TouchableOpacity
+          style={styles.mapStyleToggle}
+          activeOpacity={0.7}
+          onPress={() => dispatch(toggleMapStyle())}
+        >
+          <Text style={styles.mapStyleToggleText}>{mapStyle === 'light' ? '☀️' : mapStyle === 'dark' ? '🌙' : '🛰️'}</Text>
+        </TouchableOpacity>
+      )}
 
-      {/* Zoom controls */}
-      <View style={styles.zoomControls}>
-        <TouchableOpacity style={styles.zoomBtn} activeOpacity={0.7} onPress={handleZoomIn}>
-          <Text style={styles.zoomBtnText}>+</Text>
-        </TouchableOpacity>
-        <View style={styles.zoomDivider} />
-        <TouchableOpacity style={styles.zoomBtn} activeOpacity={0.7} onPress={handleZoomOut}>
-          <Text style={styles.zoomBtnText}>−</Text>
-        </TouchableOpacity>
-      </View>
+      {/* Zoom controls — only show on Map tab */}
+      {activeTab === 'map' && (
+        <View style={styles.zoomControls}>
+          <TouchableOpacity style={styles.zoomBtn} activeOpacity={0.7} onPress={handleZoomIn}>
+            <Text style={styles.zoomBtnText}>+</Text>
+          </TouchableOpacity>
+          <View style={styles.zoomDivider} />
+          <TouchableOpacity style={styles.zoomBtn} activeOpacity={0.7} onPress={handleZoomOut}>
+            <Text style={styles.zoomBtnText}>−</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* Drag hint */}
-      {isDragging && (
-        <Animated.View style={[styles.dragHint, { opacity: fadeAnim }]}>
+      {isDragging && activeTab === 'map' && (
+        <Animated.View style={[styles.dragHint, { top: insets.top + 132 }, { opacity: fadeAnim }]}>
           <Text style={styles.dragHintText}>Move the map to position the pin</Text>
         </Animated.View>
       )}
@@ -190,22 +219,63 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
         <View style={{ width: 40 }} />
       </View>
 
-      {/* Coordinates display */}
-      <View style={styles.coordBadge}>
-        <Text style={styles.coordText}>
-          {centerCoord[1].toFixed(4)}, {centerCoord[0].toFixed(4)}
-        </Text>
+      {/* Tab bar */}
+      <View style={[styles.tabBar, { top: insets.top + 80 }]}>
+        <TouchableOpacity
+          style={[styles.tab, activeTab === 'map' && styles.tabActive]}
+          activeOpacity={0.8}
+          onPress={() => setActiveTab('map')}
+        >
+          <Text style={[styles.tabText, activeTab === 'map' && styles.tabTextActive]}>Map</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.tab, activeTab === 'recent' && styles.tabActive]}
+          activeOpacity={0.8}
+          onPress={() => setActiveTab('recent')}
+        >
+          <Text style={[styles.tabText, activeTab === 'recent' && styles.tabTextActive]}>Recent</Text>
+        </TouchableOpacity>
       </View>
+
+      {/* Recent places list */}
+      {activeTab === 'recent' && (
+        <>
+          <View style={styles.recentOverlay} />
+          <FlatList
+            data={RECENT_PLACES}
+            keyExtractor={(item) => item.label}
+            contentContainerStyle={[styles.recentList, { paddingTop: insets.top + 140, paddingBottom: 120 }]}
+            renderItem={({ item }) => (
+            <TouchableOpacity
+              style={styles.recentItem}
+              activeOpacity={0.8}
+              onPress={() => handleRecentSelect(item)}
+            >
+              <View style={styles.recentIconCircle}>
+                <Text style={styles.recentIcon}>{item.icon}</Text>
+              </View>
+              <View style={styles.recentInfo}>
+                <Text style={styles.recentLabel}>{item.label}</Text>
+                <Text style={styles.recentAddress}>{item.address}</Text>
+              </View>
+              <Text style={styles.recentArrow}>›</Text>
+            </TouchableOpacity>
+          )}
+        />
+        </>
+      )}
 
       {/* Bottom confirm */}
       <Animated.View style={[styles.bottomBar, { paddingBottom: insets.bottom + 16 }, { opacity: fadeAnim }]}>
         <TouchableOpacity
           style={styles.confirmBtn}
           activeOpacity={0.85}
-          onPress={handleConfirm}
+          onPress={activeTab === 'map' ? handleConfirm : undefined}
         >
           <Text style={styles.confirmText}>
-            Confirm {mode === 'pickup' ? 'Pickup' : 'Destination'}
+            {activeTab === 'map'
+              ? `Confirm ${mode === 'pickup' ? 'Pickup' : 'Destination'}`
+              : 'Select a place above'}
           </Text>
         </TouchableOpacity>
       </Animated.View>
@@ -216,6 +286,7 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: '#17130f',
   },
   map: {
     ...StyleSheet.absoluteFillObject,
@@ -291,6 +362,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
+    paddingBottom: 12,
+    backgroundColor: '#17130f',
     zIndex: 10,
   },
   backBtn: {
@@ -316,22 +389,6 @@ const styles = StyleSheet.create({
     fontFamily: GlobalFonts.Montserrat.SemiBold,
     fontSize: 16,
     color: WHITE,
-  },
-  coordBadge: {
-    position: 'absolute',
-    top: 155,
-    alignSelf: 'center',
-    backgroundColor: 'rgba(21,17,13,0.8)',
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderColor: 'rgba(247,243,235,0.08)',
-  },
-  coordText: {
-    fontFamily: GlobalFonts.Inter.Medium,
-    fontSize: 12,
-    color: 'rgba(247,243,235,0.6)',
   },
   mapStyleToggle: {
     position: 'absolute',
@@ -431,5 +488,84 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: WHITE,
     letterSpacing: 0.3,
+  },
+  // Tab bar
+  tabBar: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
+    flexDirection: 'row',
+    backgroundColor: '#17130f',
+    borderRadius: 14,
+    padding: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(247,243,235,0.08)',
+    zIndex: 10,
+  },
+  tab: {
+    flex: 1,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderRadius: 11,
+  },
+  tabActive: {
+    backgroundColor: 'rgba(226,152,79,0.2)',
+  },
+  tabText: {
+    fontFamily: GlobalFonts.Inter.Medium,
+    fontSize: 13,
+    color: 'rgba(247,243,235,0.4)',
+  },
+  tabTextActive: {
+    color: ORANGE,
+    fontFamily: GlobalFonts.Inter.SemiBold,
+  },
+  // Recent list
+  recentOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: '#17130f',
+    zIndex: 0,
+  },
+  recentList: {
+    paddingHorizontal: 20,
+  },
+  recentItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(247,243,235,0.05)',
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 8,
+  },
+  recentIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(95,168,156,0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recentIcon: {
+    fontSize: 18,
+  },
+  recentInfo: {
+    flex: 1,
+    marginLeft: 12,
+  },
+  recentLabel: {
+    fontFamily: GlobalFonts.Inter.SemiBold,
+    fontSize: 15,
+    color: WHITE,
+    marginBottom: 2,
+  },
+  recentAddress: {
+    fontFamily: GlobalFonts.Inter.Regular,
+    fontSize: 12,
+    color: 'rgba(247,243,235,0.4)',
+  },
+  recentArrow: {
+    fontSize: 18,
+    color: 'rgba(247,243,235,0.2)',
+    marginLeft: 8,
   },
 }); 

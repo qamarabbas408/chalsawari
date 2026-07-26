@@ -390,7 +390,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
       <MapView
         ref={mapRef}
         style={styles.map}
-        styleURL={mapStyle === 'light' ? 'mapbox://styles/mapbox/light-v11' : 'mapbox://styles/mapbox/satellite-streets-v12'}
+        styleURL={mapStyle === 'light' ? 'mapbox://styles/mapbox/light-v11' : mapStyle === 'dark' ? 'mapbox://styles/mapbox/dark-v11' : 'mapbox://styles/mapbox/satellite-streets-v12'}
         scaleBarEnabled={false}
         zoomEnabled
         scrollEnabled
@@ -473,7 +473,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
         activeOpacity={0.7}
         onPress={() => dispatch(toggleMapStyle())}
       >
-        <Text style={styles.mapStyleToggleText}>{mapStyle === 'light' ? '🛰️' : '🌍'}</Text>
+        <Text style={styles.mapStyleToggleText}>{mapStyle === 'light' ? '☀️' : mapStyle === 'dark' ? '🌙' : '🛰️'}</Text>
       </TouchableOpacity>
 
       {/* Zoom controls */}
