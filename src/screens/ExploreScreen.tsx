@@ -2,6 +2,7 @@ import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react'
 import {
   View,
   Text,
+  TextInput,
   StyleSheet,
   TouchableOpacity,
   Platform,
@@ -18,13 +19,14 @@ import type { RootState } from '../store';
 import { MAPBOX_ACCESS_TOKEN } from '../config/tokens';
 import Geolocation from '@react-native-community/geolocation';
 
+
 const ORANGE = '#e2984f'; // copper — destination, primary CTA
 const TEAL = '#5fa89c'; // sage-teal — pickup, secondary accent
 const WHITE = '#f7f3eb'; // warm off-white text
 const BG = '#17130f'; // near-black warm charcoal (matches map loading / sheet base)
 const GILGIT_COORDS: [number, number] = [74.31245, 35.91869];
 
-const COLLAPSED_HEIGHT = 220;
+const COLLAPSED_HEIGHT = 280;
 
 // Persist pickup across remounts (React Navigation may remount ExploreScreen)
 let _persistedPickupCoord: [number, number] = GILGIT_COORDS;
@@ -35,13 +37,6 @@ let _initialFitDone = false;
 let _prevDestinationKey: string | null = null;
 let _prevPickupKey: string | null = null;
 let _gpsInitialized = false;
-
-const RIDE_OPTIONS = [
-  { id: 'ride', icon: '🚗', label: 'Ride', desc: 'Everyday rides', eta: '2 min', price: 'PKR 350' },
-  { id: 'premium', icon: '🛡️', label: 'Premium', desc: 'Luxury comfort', eta: '5 min', price: 'PKR 800' },
-  { id: 'xl', icon: '🚐', label: 'XL', desc: 'Up to 6 seats', eta: '4 min', price: 'PKR 600' },
-  { id: 'auto', icon: '🛺', label: 'Auto', desc: 'Short trips', eta: '1 min', price: 'PKR 180' },
-];
 
 const SAVED_PLACES = [
   { icon: '🏠', label: 'Home', address: 'City Area, Gilgit', coordinate: [74.3386, 35.9225] as [number, number] },
@@ -81,7 +76,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const [pickupLabel, setPickupLabel] = useState(_persistedPickupLabel);
   const [pickupConfirmed, setPickupConfirmed] = useState(_persistedPickupConfirmed);
   const [destination, setDestination] = useState<{ name: string; address: string; coordinate: [number, number]; icon: string } | null>(_persistedDestination);
-  const [selectedRide, setSelectedRide] = useState<string | null>(null);
+  const [fareAmount, setFareAmount] = useState('100');
   const [routeInfo, setRouteInfo] = useState<{ distance: number; duration: number } | null>(null);
   const [routeGeometry, setRouteGeometry] = useState<[number, number][] | null>(null);
   const routeFade = useRef(new Animated.Value(0)).current;
@@ -92,6 +87,9 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const [mapLoading, setMapLoading] = useState(true);
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const pulseRef = useRef<Animated.CompositeAnimation | null>(null);
+  const pullUpAnim = useRef(new Animated.Value(0)).current;
+  const pullUpBounce = useRef(new Animated.Value(0)).current;
+  const pullUpRef = useRef<Animated.CompositeAnimation | null>(null);
 
   const startPulse = useCallback(() => {
     pulseRef.current?.stop();
@@ -115,6 +113,25 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     else stopPulse();
   }, [pickupConfirmed, startPulse, stopPulse]);
 
+  // Pull-up hint animation — runs when destination is set and sheet is collapsed
+  useEffect(() => {
+    if (destination && !sheetExpanded) {
+      Animated.timing(pullUpAnim, { toValue: 1, duration: 400, useNativeDriver: true }).start();
+      pullUpRef.current = Animated.loop(
+        Animated.sequence([
+          Animated.timing(pullUpBounce, { toValue: 1, duration: 700, useNativeDriver: true }),
+          Animated.timing(pullUpBounce, { toValue: 0, duration: 700, useNativeDriver: true }),
+        ]),
+      );
+      pullUpRef.current.start();
+    } else {
+      pullUpRef.current?.stop();
+      pullUpAnim.setValue(0);
+      pullUpBounce.setValue(0);
+    }
+    return () => pullUpRef.current?.stop();
+  }, [destination, sheetExpanded, pullUpAnim, pullUpBounce]);
+
   const handleMapLoaded = useCallback(() => {
     setMapLoading(false);
     cameraRef.current?.setCamera({
@@ -126,7 +143,8 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const snapPoints = useMemo(() => [COLLAPSED_HEIGHT, '75%'], []);
 
   const handleSheetChange = useCallback((index: number) => {
-    setSheetExpanded(index === 1);
+    console.log('[Sheet] onChange index:', index, index === 0 ? 'collapsed' : 'expanded');
+    setSheetExpanded(index !== 0);
   }, []);
 
   // Get current device location on mount (one-time, not continuous)
@@ -300,7 +318,6 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
 
   const handleClearDestination = useCallback(() => {
     setDestination(null);
-    setSelectedRide(null);
     setRouteInfo(null);
   }, []);
 
@@ -481,6 +498,14 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
         enablePanDownToClose={false}
 
       >
+        {/* Pull-up hint — visible in collapsed state */}
+        {destination && !blocked && (
+          <Animated.View style={[styles.pullUpHint, { opacity: sheetExpanded ? 1 : pullUpAnim, transform: [{ translateY: pullUpBounce.interpolate({ inputRange: [0, 1], outputRange: [0, -6] }) }] }]}>
+            <Text style={styles.pullUpChevron}>{sheetExpanded ? '⌄' : '⌃'}</Text>
+            <Text style={styles.pullUpText}>{sheetExpanded ? 'Pull down to see map' : 'Pull up to continue'}</Text>
+          </Animated.View>
+        )}
+
         {/* Pickup / Destination input block */}
         <Animated.View style={[styles.inputBlock, !pickupConfirmed && !pickupBlocked && { borderColor: pulseAnim.interpolate({ inputRange: [0.3, 1], outputRange: ['rgba(95,168,156,0.2)', 'rgba(95,168,156,0.6)'] }) }]}>
           {/* Pickup input — tap to change pickup */}
@@ -549,6 +574,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
         <BottomSheetScrollView
           showsVerticalScrollIndicator={false}
           bounces={false}
+          contentContainerStyle={styles.sheetScrollContent}
         >
           {/* Blocked mode: out-of-area warning */}
           {blocked && (
@@ -652,7 +678,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
             </>
           )}
 
-          {/* Route mode: ride options */}
+          {/* Route mode: fare input + request ride */}
           {!blocked && destination && (
             <>
               {/* Route summary */}
@@ -669,51 +695,46 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
                   </View>
                 </View>
               )}
-              <Text style={styles.sectionTitle}>Choose a ride</Text>
-              {RIDE_OPTIONS.map(option => (
-                <TouchableOpacity
-                  key={option.id}
-                  style={[
-                    styles.rideRow,
-                    selectedRide === option.id && styles.rideRowSelected,
-                  ]}
-                  activeOpacity={0.8}
-                  onPress={() => setSelectedRide(option.id)}
-                >
-                  <View style={styles.rideRowLeft}>
-                    <View style={[
-                      styles.rideRowIconBg,
-                      selectedRide === option.id && styles.rideRowIconBgSelected,
-                    ]}>
-                      <Text style={styles.rideRowIcon}>{option.icon}</Text>
-                    </View>
-                    <View style={styles.rideRowInfo}>
-                      <View style={styles.rideRowTop}>
-                        <Text style={styles.rideRowLabel}>{option.label}</Text>
-                        <View style={styles.rideRowEta}>
-                          <Text style={styles.rideRowEtaText}>{option.eta}</Text>
-                        </View>
-                      </View>
-                      <Text style={styles.rideRowDesc}>{option.desc}</Text>
-                    </View>
-                  </View>
-                  <Text style={styles.rideRowPrice}>{option.price}</Text>
-                  <View style={[
-                    styles.rideRadio,
-                    selectedRide === option.id && styles.rideRadioSelected,
-                  ]}>
-                    {selectedRide === option.id && <View style={styles.rideRadioDot} />}
-                  </View>
-                </TouchableOpacity>
-              ))}
+
+              {/* Fare input card */}
+              <View style={styles.fareCard}>
+                <Text style={styles.fareLabel}>Set your fare (PKR)</Text>
+                <View style={styles.fareRow}>
+                  <Text style={styles.fareRangeLabel}>50</Text>
+                  <TextInput
+                    style={styles.fareInput}
+                    value={fareAmount}
+                    onChangeText={(val) => {
+                      const cleaned = val.replace(/[^0-9]/g, '');
+                      if (cleaned === '' || cleaned === '0') return;
+                      setFareAmount(cleaned);
+                    }}
+                    keyboardType="number-pad"
+                    maxLength={4}
+                    selectTextOnFocus
+                  />
+                  <Text style={styles.fareRangeLabel}>500</Text>
+                </View>
+                <View style={styles.fareBar}>
+                  <View style={[styles.fareBarFill, { width: `${Math.min(100, (parseInt(fareAmount) / 500) * 100)}%` }]} />
+                </View>
+              </View>
 
               <TouchableOpacity
-                style={styles.setDestBtn}
+                style={styles.requestBtn}
                 activeOpacity={0.85}
-                onPress={handleClearDestination}
+                onPress={() => navigation.navigate('RideRequest', {
+                  pickupCoord,
+                  destination: { name: destination.name, coordinate: destination.coordinate },
+                  fareAmount: parseInt(fareAmount) || 100,
+                  routeGeometry,
+                  routeDistance: routeInfo?.distance || 0,
+                  routeDuration: routeInfo?.duration || 0,
+                })}
               >
-                <Text style={styles.setDestBtnText}>Change destination</Text>
+                <Text style={styles.requestBtnText}>Request a Biker</Text>
               </TouchableOpacity>
+
             </>
           )}
 
@@ -866,8 +887,12 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(247,243,235,0.09)',
     borderRadius: 20,
     paddingHorizontal: 14,
+    marginHorizontal: 16,
     marginBottom: 22,
     marginTop: 4,
+  },
+  sheetScrollContent: {
+    paddingHorizontal: 16,
   },
   inputRow: {
     flexDirection: 'row',
@@ -906,6 +931,7 @@ const styles = StyleSheet.create({
     fontFamily: GlobalFonts.Inter.SemiBold,
     fontSize: 14,
     color: WHITE,
+    flexShrink: 1,
   },
   inputPlaceholder: {
     fontFamily: GlobalFonts.Inter.Medium,
@@ -921,6 +947,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexShrink: 1,
   },
   clearBtn: {
     fontSize: 14,
@@ -1083,6 +1110,103 @@ const styles = StyleSheet.create({
     height: 28,
     backgroundColor: 'rgba(247,243,235,0.1)',
   },
+  // Fare input card
+  fareCard: {
+    backgroundColor: 'rgba(247,243,235,0.045)',
+    borderWidth: 1,
+    borderColor: 'rgba(247,243,235,0.08)',
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 16,
+  },
+  fareLabel: {
+    fontFamily: GlobalFonts.Inter.Medium,
+    fontSize: 12,
+    color: 'rgba(247,243,235,0.5)',
+    marginBottom: 12,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  fareRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+  },
+  fareRangeLabel: {
+    fontFamily: GlobalFonts.Montserrat.Bold,
+    fontSize: 14,
+    color: 'rgba(247,243,235,0.4)',
+  },
+  fareInput: {
+    fontFamily: GlobalFonts.Montserrat.Bold,
+    fontSize: 28,
+    color: ORANGE,
+    textAlign: 'center',
+    minWidth: 100,
+    paddingVertical: 4,
+    paddingHorizontal: 12,
+    backgroundColor: 'rgba(247,243,235,0.05)',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(226,152,79,0.2)',
+  },
+  fareBar: {
+    height: 4,
+    backgroundColor: 'rgba(247,243,235,0.08)',
+    borderRadius: 2,
+    marginTop: 14,
+    overflow: 'hidden',
+  },
+  fareBarFill: {
+    height: '100%',
+    backgroundColor: ORANGE,
+    borderRadius: 2,
+  },
+  // Request ride button
+  requestBtn: {
+    backgroundColor: ORANGE,
+    borderRadius: 16,
+    paddingVertical: 16,
+    alignItems: 'center',
+    marginBottom: 10,
+    ...Platform.select({
+      ios: {
+        shadowColor: ORANGE,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 10,
+      },
+      android: {
+        elevation: 6,
+      },
+    }),
+  },
+  requestBtnText: {
+    fontFamily: GlobalFonts.Montserrat.Bold,
+    fontSize: 16,
+    color: WHITE,
+    letterSpacing: 0.3,
+  },
+  // Pull-up hint
+  pullUpHint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+  },
+  pullUpChevron: {
+    fontFamily: GlobalFonts.Inter.Regular,
+    fontSize: 18,
+    color: 'rgba(247,243,235,0.3)',
+  },
+  pullUpText: {
+    fontFamily: GlobalFonts.Inter.Regular,
+    fontSize: 12,
+    color: 'rgba(247,243,235,0.25)',
+    letterSpacing: 0.3,
+  },
   // Place items
   placeItem: {
     flexDirection: 'row',
@@ -1215,32 +1339,6 @@ const styles = StyleSheet.create({
     height: 10,
     borderRadius: 5,
     backgroundColor: ORANGE,
-  },
-  // Buttons
-  setDestBtn: {
-    backgroundColor: ORANGE,
-    borderRadius: 16,
-    paddingVertical: 16,
-    alignItems: 'center',
-    marginTop: 8,
-    marginBottom: 10,
-    ...Platform.select({
-      ios: {
-        shadowColor: ORANGE,
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 10,
-      },
-      android: {
-        elevation: 6,
-      },
-    }),
-  },
-  setDestBtnText: {
-    fontFamily: GlobalFonts.Montserrat.Bold,
-    fontSize: 15,
-    color: WHITE,
-    letterSpacing: 0.3,
   },
   // Service area blocked card (in-sheet)
   blockedCard: {

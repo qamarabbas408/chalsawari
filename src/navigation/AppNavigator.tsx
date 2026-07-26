@@ -9,6 +9,8 @@ import AuthScreen from '../screens/AuthScreen';
 import LoginScreen from '../screens/LoginScreen';
 import ExploreScreen from '../screens/ExploreScreen';
 import SearchScreen from '../screens/SearchScreen';
+import RideRequestScreen from '../screens/RideRequestScreen';
+import RideActiveScreen from '../screens/RideActiveScreen';
 import LocationPickerScreen from '../screens/LocationPickerScreen';
 // import BottomNavigator from './BottomNavigator';
 const Stack = createNativeStackNavigator();
@@ -27,6 +29,8 @@ export default function AppNavigator() {
         <Stack.Screen name="Explore" component={ExploreScreen} />
         <Stack.Screen name="Search" component={SearchScreen} options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="LocationPicker" component={LocationPickerScreen} options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="RideRequest" component={RideRequestScreen} options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="RideActive" component={RideActiveScreen} options={{ animation: 'slide_from_bottom' }} />
         {/* <Stack.Screen name="BottomTabs" component={BottomNavigator} /> */}
       </Stack.Navigator>
     </NavigationContainer>

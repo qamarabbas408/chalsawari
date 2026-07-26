@@ -405,11 +405,13 @@ const styles = StyleSheet.create({
     right: 0,
     paddingHorizontal: 20,
     paddingTop: 16,
-    backgroundColor: 'transparent',
+    backgroundColor: '#17130f',
+    borderTopWidth: 1,
+    borderColor: 'rgba(247,243,235,0.06)',
   },
   confirmBtn: {
     backgroundColor: ORANGE,
-    borderRadius: 16,
+    borderRadius: 14,
     paddingVertical: 17,
     alignItems: 'center',
     ...Platform.select({
@@ -430,4 +432,4 @@ const styles = StyleSheet.create({
     color: WHITE,
     letterSpacing: 0.3,
   },
-});
+}); 
