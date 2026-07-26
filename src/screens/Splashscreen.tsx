@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Image, Animated, StyleSheet, Dimensions } from 'react-native';
+import { View, Text, Image, Animated, StyleSheet, Dimensions } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import { useNavigation, CommonActions } from '@react-navigation/native';
 import LottieView from 'lottie-react-native';
@@ -9,12 +9,15 @@ import AppColors from '../styles/AppColors';
 
 const { width } = Dimensions.get('window');
 
+const TEAL = '#00635A';
+
 const exploreWhite = recolorLottie(require('../assets/animations/tab-icons/explore.json'), '#FFFFFF');
 
-export default function SplashScreen() {
+export default function Splashscreen() {
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(100)).current;
   const taglineAnim = useRef(new Animated.Value(0)).current;
+  const cardAnim = useRef(new Animated.Value(0)).current;
   const navigation = useNavigation();
   const [showLoader, setShowLoader] = useState(false);
 
@@ -25,6 +28,7 @@ export default function SplashScreen() {
     ]).start(() => {
       Animated.timing(taglineAnim, { toValue: 1, duration: 600, useNativeDriver: true }).start();
       setShowLoader(true);
+      Animated.timing(cardAnim, { toValue: 1, duration: 500, useNativeDriver: true }).start();
       setTimeout(() => {
         navigation.dispatch(
           CommonActions.reset({ index: 0, routes: [{ name: 'Intro' }] })
@@ -38,7 +42,7 @@ export default function SplashScreen() {
       <Image source={require('../assets/splash-bg.png')} style={styles.background} />
 
       <LinearGradient
-        colors={[AppColors.gradientDarkFadeWeak, AppColors.gradientSplashOverlay, AppColors.gradientDarkFadeStrong]}
+        colors={['rgba(15,23,42,0.3)', 'rgba(88,28,135,0.7)', 'rgba(15,23,42,0.9)']}
         locations={[0, 0.4, 1]}
         style={styles.gradient}
       />
@@ -70,6 +74,11 @@ export default function SplashScreen() {
           </Animated.View>
         )}
       </View>
+
+      <Animated.View style={[styles.bottomCard, { opacity: cardAnim, transform: [{ translateY: cardAnim.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) }] }]}>
+        <Text style={styles.bottomCardTitle}>Chalsawari</Text>
+        <Text style={styles.bottomCardSub}>Safe rides, fair prices</Text>
+      </Animated.View>
     </View>
   );
 }
@@ -107,10 +116,11 @@ const styles = StyleSheet.create({
   },
   tagline: {
     fontFamily: GlobalFonts.Inter.Regular,
-    fontSize: 14,
+    fontSize: 15,
     color: 'rgba(255,255,255,0.55)',
     marginTop: 8,
     marginBottom: 40,
+    letterSpacing: 0.3,
   },
   compassContainer: {
     alignItems: 'center',
@@ -119,5 +129,27 @@ const styles = StyleSheet.create({
   compass: {
     width: 44,
     height: 44,
+  },
+  bottomCard: {
+    position: 'absolute',
+    left: 28,
+    right: 28,
+    bottom: 50,
+    backgroundColor: TEAL,
+    borderRadius: 20,
+    paddingVertical: 18,
+    paddingHorizontal: 24,
+    alignItems: 'center',
+  },
+  bottomCardTitle: {
+    fontFamily: GlobalFonts.Montserrat.Bold,
+    fontSize: 18,
+    color: '#FFFFFF',
+    marginBottom: 4,
+  },
+  bottomCardSub: {
+    fontFamily: GlobalFonts.Inter.Regular,
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.75)',
   },
 });
