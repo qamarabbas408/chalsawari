@@ -7,7 +7,10 @@ import {
   Platform,
 } from 'react-native';
 import { MapView, Camera, PointAnnotation, UserLocation, ShapeSource, LineLayer } from '@rnmapbox/maps';
+import { useSelector, useDispatch } from 'react-redux';
 import GlobalFonts from '../styles/GlobalFonts';
+import { toggleMapStyle } from '../features/preferences/preferencesSlice';
+import type { RootState } from '../store';
 
 const ORANGE = '#e2984f';
 const TEAL = '#5fa89c';
@@ -18,6 +21,8 @@ export default function RideActiveScreen({ navigation, route }: any) {
   const { pickupCoord, destination, biker, fareAmount, routeGeometry } = route.params;
   const mapRef = useRef<MapView>(null);
   const cameraRef = useRef<any>(null);
+  const dispatch = useDispatch();
+  const mapStyle = useSelector((state: RootState) => state.preferences.mapStyle);
   const [driverCoord, setDriverCoord] = useState<[number, number]>([
     pickupCoord[0] + 0.003,
     pickupCoord[1] + 0.002,
@@ -96,7 +101,7 @@ export default function RideActiveScreen({ navigation, route }: any) {
       <MapView
         ref={mapRef}
         style={styles.map}
-        styleURL="mapbox://styles/mapbox/light-v11"
+        styleURL={mapStyle === 'light' ? 'mapbox://styles/mapbox/light-v11' : mapStyle === 'dark' ? 'mapbox://styles/mapbox/dark-v11' : 'mapbox://styles/mapbox/satellite-streets-v12'}
         scaleBarEnabled={false}
         zoomEnabled
         scrollEnabled
@@ -143,6 +148,15 @@ export default function RideActiveScreen({ navigation, route }: any) {
           <Text style={styles.zoomBtnText}>−</Text>
         </TouchableOpacity>
       </View>
+
+      {/* Map style toggle */}
+      <TouchableOpacity
+        style={styles.mapStyleToggle}
+        activeOpacity={0.7}
+        onPress={() => dispatch(toggleMapStyle())}
+      >
+        <Text style={styles.mapStyleToggleText}>{mapStyle === 'light' ? '☀️' : mapStyle === 'dark' ? '🌙' : '🛰️'}</Text>
+      </TouchableOpacity>
 
       {/* Driver info card */}
       <View style={styles.driverCard}>
@@ -248,6 +262,27 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: 'rgba(247,243,235,0.1)',
     marginHorizontal: 6,
+  },
+  mapStyleToggle: {
+    position: 'absolute',
+    right: 16,
+    top: Platform.OS === 'ios' ? 150 : 130,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(23,15,13,0.85)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(247,243,235,0.1)',
+    zIndex: 10,
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.3, shadowRadius: 6 },
+      android: { elevation: 6 },
+    }),
+  },
+  mapStyleToggleText: {
+    fontSize: 20,
   },
   driverCard: {
     position: 'absolute',
