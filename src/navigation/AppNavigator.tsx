@@ -22,10 +22,10 @@ export default function AppNavigator() {
         headerShown: false,
         animation: 'fade', // options: 'default', 'fade', 'slide_from_right', 'slide_from_left', 'slide_from_bottom'
       }}>
-        {/* <Stack.Screen name="Splash" component={SplashScreen} /> */}
-        {/* <Stack.Screen name="Intro" component={IntroScreen} /> */}
-        {/* <Stack.Screen name="Auth" component={AuthScreen} /> */}
-        {/* <Stack.Screen name="Login" component={LoginScreen} /> */}
+        <Stack.Screen name="Splash" component={SplashScreen} />
+        <Stack.Screen name="Intro" component={IntroScreen} />
+        <Stack.Screen name="Auth" component={AuthScreen} />
+        <Stack.Screen name="Login" component={LoginScreen} />
         <Stack.Screen name="Explore" component={ExploreScreen} />
         <Stack.Screen name="Search" component={SearchScreen} options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="LocationPicker" component={LocationPickerScreen} options={{ animation: 'slide_from_bottom' }} />
