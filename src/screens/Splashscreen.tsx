@@ -1,20 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Image, Animated, StyleSheet, Dimensions } from 'react-native';
+import { View, Image, Animated, StyleSheet, Dimensions, Easing } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import { useNavigation, CommonActions } from '@react-navigation/native';
-import LottieView from 'lottie-react-native';
-import { recolorLottie } from '../utils/lottieUtils';
 import GlobalFonts from '../styles/GlobalFonts';
 import AppColors from '../styles/AppColors';
 
 const { width } = Dimensions.get('window');
 
-const exploreWhite = recolorLottie(require('../assets/animations/tab-icons/explore.json'), '#FFFFFF');
-
 export default function SplashScreen() {
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(100)).current;
   const taglineAnim = useRef(new Animated.Value(0)).current;
+  const wheelSpin = useRef(new Animated.Value(0)).current;
   const navigation = useNavigation();
   const [showLoader, setShowLoader] = useState(false);
 
@@ -25,6 +22,14 @@ export default function SplashScreen() {
     ]).start(() => {
       Animated.timing(taglineAnim, { toValue: 1, duration: 600, useNativeDriver: true }).start();
       setShowLoader(true);
+      Animated.loop(
+        Animated.timing(wheelSpin, {
+          toValue: 1,
+          duration: 2000,
+          easing: Easing.linear,
+          useNativeDriver: true,
+        }),
+      ).start();
       setTimeout(() => {
         navigation.dispatch(
           CommonActions.reset({ index: 0, routes: [{ name: 'Intro' }] })
@@ -59,13 +64,10 @@ export default function SplashScreen() {
         </Animated.Text>
 
         {showLoader && (
-          <Animated.View style={[styles.compassContainer, { opacity: taglineAnim }]}>
-            <LottieView
-              source={exploreWhite}
-              style={styles.compass}
-              loop
-              autoPlay
-              resizeMode="contain"
+          <Animated.View style={[styles.wheelContainer, { opacity: taglineAnim }]}>
+            <Animated.Image
+              source={require('../assets/wheel.png')}
+              style={[styles.wheel, { transform: [{ rotate: wheelSpin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }] }]}
             />
           </Animated.View>
         )}
@@ -112,12 +114,12 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 40,
   },
-  compassContainer: {
+  wheelContainer: {
     alignItems: 'center',
     justifyContent: 'center',
   },
-  compass: {
-    width: 44,
-    height: 44,
+  wheel: {
+    width: 48,
+    height: 48,
   },
 });
