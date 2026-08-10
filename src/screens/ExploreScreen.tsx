@@ -9,14 +9,14 @@ import {
   Animated,
 } from 'react-native';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
-import { MapView, Camera, UserLocation, ShapeSource, LineLayer, PointAnnotation } from '@rnmapbox/maps';
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import { useSelector, useDispatch } from 'react-redux';
 import GlobalFonts from '../styles/GlobalFonts';
 import Sidebar from '../components/Sidebar';
 import { reverseGeocode, isInServiceArea } from '../utils/AppUtils';
+import { fetchDirections, GOOGLE_MAP_STYLES } from '../utils/googleMaps';
 import { toggleMapStyle } from '../features/preferences/preferencesSlice';
 import type { RootState } from '../store';
-import { MAPBOX_ACCESS_TOKEN } from '../config/tokens';
 import Geolocation from '@react-native-community/geolocation';
 
 
@@ -81,7 +81,6 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const [routeGeometry, setRouteGeometry] = useState<[number, number][] | null>(null);
   const routeFade = useRef(new Animated.Value(0)).current;
   const mapRef = useRef<MapView>(null);
-  const cameraRef = useRef<any>(null);
   const bottomSheetRef = useRef<BottomSheet>(null);
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [mapLoading, setMapLoading] = useState(true);
@@ -134,10 +133,11 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
 
   const handleMapLoaded = useCallback(() => {
     setMapLoading(false);
-    cameraRef.current?.setCamera({
-      zoomLevel: 16,
-      animationDuration: 800,
-    });
+    mapRef.current?.animateCamera({
+      center: { latitude: pickupCoord[1], longitude: pickupCoord[0] },
+      zoom: 16,
+    }, { duration: 800 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const snapPoints = useMemo(() => [COLLAPSED_HEIGHT, '75%'], []);
@@ -208,11 +208,10 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   // Move camera to pickup when no destination is set
   useEffect(() => {
     if (!destination) {
-      cameraRef.current?.setCamera({
-        centerCoordinate: pickupCoord,
-        zoomLevel: 16,
-        animationDuration: 500,
-      });
+      mapRef.current?.animateCamera({
+        center: { latitude: pickupCoord[1], longitude: pickupCoord[0] },
+        zoom: 16,
+      }, { duration: 500 });
     }
   }, [pickupCoord, destination]);
 
@@ -238,18 +237,16 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
           duration: 600,
           useNativeDriver: true,
         }).start();
-        const ne: [number, number] = [
-          Math.max(pickupCoord[0], destination.coordinate[0]) + 0.025,
-          Math.max(pickupCoord[1], destination.coordinate[1]) + 0.015,
-        ];
-        const sw: [number, number] = [
-          Math.min(pickupCoord[0], destination.coordinate[0]) - 0.025,
-          Math.min(pickupCoord[1], destination.coordinate[1]) - 0.015,
-        ];
-        cameraRef.current?.setCamera({
-          bounds: { ne, sw, paddingTop: 130, paddingRight: 80, paddingBottom: COLLAPSED_HEIGHT + 50, paddingLeft: 80 },
-          animationDuration: 1000,
-        });
+        mapRef.current?.fitToCoordinates(
+          [
+            { latitude: pickupCoord[1], longitude: pickupCoord[0] },
+            { latitude: destination.coordinate[1], longitude: destination.coordinate[0] },
+          ],
+          {
+            edgePadding: { top: 130, right: 80, bottom: COLLAPSED_HEIGHT + 50, left: 80 },
+            animated: true,
+          },
+        );
       }
     } else {
       _initialFitDone = false;
@@ -270,34 +267,15 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
       setRouteGeometry(null);
       return;
     }
-    const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${pickupCoord[0]},${pickupCoord[1]};${destination.coordinate[0]},${destination.coordinate[1]}?access_token=${MAPBOX_ACCESS_TOKEN}&geometries=geojson&overview=full`;
-    fetch(url)
-      .then(res => {
-        if (!res.ok) {
-          return null;
-        }
-        return res.json();
-      })
-      .then(data => {
-        if (!data) { setRouteInfo(null); setRouteGeometry(null); return; }
-        if (data.code !== 'Ok') { setRouteInfo(null); setRouteGeometry(null); return; }
-        const route = data.routes?.[0];
-        if (route) {
-          setRouteInfo({ distance: route.distance, duration: route.duration });
-          if (route.geometry?.coordinates) {
-            setRouteGeometry(route.geometry.coordinates);
-          } else {
-            setRouteGeometry(null);
-          }
-        } else {
-          setRouteInfo(null);
-          setRouteGeometry(null);
-        }
-      })
-      .catch(() => {
+    fetchDirections(pickupCoord, destination.coordinate).then((result) => {
+      if (result) {
+        setRouteInfo({ distance: result.distance, duration: result.duration });
+        setRouteGeometry(result.coordinates);
+      } else {
         setRouteInfo(null);
         setRouteGeometry(null);
-      });
+      }
+    });
   }, [pickupCoord, destination]);
 
   const handleSelectPlace = useCallback((place: { label: string; address: string; coordinate: [number, number]; icon: string }) => {
@@ -338,16 +316,22 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
   const handleZoomIn = useCallback(async () => {
     if (!mapRef.current) return;
     try {
-      const zoom = await mapRef.current.getZoom();
-      cameraRef.current?.setCamera({ zoomLevel: Math.min(zoom + 1, 20), animationDuration: 300 });
+      const camera = await mapRef.current.getCamera();
+      const zoom = camera.zoom ?? 16;
+      mapRef.current.animateCamera({
+        zoom: Math.min(zoom + 1, 20),
+      }, { duration: 300 });
     } catch {}
   }, []);
 
   const handleZoomOut = useCallback(async () => {
     if (!mapRef.current) return;
     try {
-      const zoom = await mapRef.current.getZoom();
-      cameraRef.current?.setCamera({ zoomLevel: Math.max(zoom - 1, 2), animationDuration: 300 });
+      const camera = await mapRef.current.getCamera();
+      const zoom = camera.zoom ?? 16;
+      mapRef.current.animateCamera({
+        zoom: Math.max(zoom - 1, 2),
+      }, { duration: 300 });
     } catch {}
   }, []);
 
@@ -362,61 +346,45 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
     }
   }, [blocked]);
 
-  const routeGeoJSON = destination && routeGeometry
-    ? {
-        type: 'FeatureCollection' as const,
-        features: [
-          {
-            type: 'Feature' as const,
-            properties: {},
-            geometry: {
-              type: 'LineString' as const,
-              coordinates: routeGeometry,
-            },
-          },
-        ],
-      }
-    : null;
+  const routeLatLngs = routeGeometry
+    ? routeGeometry.map(([lng, lat]) => ({ latitude: lat, longitude: lng }))
+    : [];
+
+  const mapType = mapStyle === 'terrain' ? 'terrain' : 'standard';
 
   return (
     <View style={styles.container}>
       <MapView
         ref={mapRef}
         style={styles.map}
-        styleURL={mapStyle === 'light' ? 'mapbox://styles/mapbox/light-v11' : mapStyle === 'dark' ? 'mapbox://styles/mapbox/dark-v11' : 'mapbox://styles/mapbox/satellite-streets-v12'}
-        scaleBarEnabled={false}
+        provider={PROVIDER_GOOGLE}
+        mapType={mapType}
+        customMapStyle={mapStyle === 'terrain' ? undefined : GOOGLE_MAP_STYLES[mapStyle]}
+        showsUserLocation
+        showsMyLocationButton={false}
         zoomEnabled
         scrollEnabled
         pitchEnabled
         rotateEnabled
-        onDidFinishLoadingMap={handleMapLoaded}
-      >
-      <Camera
-        ref={cameraRef}
-        defaultSettings={{
-          zoomLevel: 11,
-          centerCoordinate: pickupCoord,
+        onMapReady={handleMapLoaded}
+        initialRegion={{
+          latitude: pickupCoord[1],
+          longitude: pickupCoord[0],
+          latitudeDelta: 0.1,
+          longitudeDelta: 0.1,
         }}
-      />
-        <UserLocation visible />
-
-        {destination && routeGeoJSON && (
-          <ShapeSource id="route-source" shape={routeGeoJSON}>
-            <LineLayer
-              id="route-line"
-              style={{
-                lineColor: ORANGE,
-                lineWidth: 4,
-                lineCap: 'round',
-                lineJoin: 'round',
-              }}
-            />
-          </ShapeSource>
+      >
+        {destination && routeLatLngs.length > 0 && (
+          <Polyline
+            coordinates={routeLatLngs}
+            strokeColor={ORANGE}
+            strokeWidth={4}
+          />
         )}
 
         {/* Pickup marker — shown when user has explicitly confirmed a pickup location */}
         {pickupConfirmed && (
-          <PointAnnotation id="pickup-marker" coordinate={pickupCoord}>
+          <Marker coordinate={{ latitude: pickupCoord[1], longitude: pickupCoord[0] }}>
             <View style={styles.mapPin}>
               <View style={[styles.mapPinCircle, { backgroundColor: TEAL }]}>
                 <View style={styles.mapPinDot} />
@@ -424,12 +392,12 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
               <View style={[styles.mapPinLine, { backgroundColor: TEAL }]} />
               <View style={styles.mapPinShadow} />
             </View>
-          </PointAnnotation>
+          </Marker>
         )}
 
         {/* Destination marker — shown only when a destination is set */}
         {destination && (
-          <PointAnnotation id="dest-marker" coordinate={destination.coordinate}>
+          <Marker coordinate={{ latitude: destination.coordinate[1], longitude: destination.coordinate[0] }}>
             <View style={styles.mapPin}>
               <View style={styles.mapPinCircle}>
                 <View style={styles.mapPinDot} />
@@ -437,7 +405,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
               <View style={styles.mapPinLine} />
               <View style={styles.mapPinShadow} />
             </View>
-          </PointAnnotation>
+          </Marker>
         )}
       </MapView>
 
@@ -466,7 +434,7 @@ export default function ExploreScreen({ navigation, route }: ExploreScreenProps)
         activeOpacity={0.7}
         onPress={() => dispatch(toggleMapStyle())}
       >
-        <Text style={styles.mapStyleToggleText}>{mapStyle === 'light' ? '☀️' : mapStyle === 'dark' ? '🌙' : '🛰️'}</Text>
+        <Text style={styles.mapStyleToggleText}>{mapStyle === 'light' ? '☀️' : mapStyle === 'dark' ? '🌙' : '🏔️'}</Text>
       </TouchableOpacity>
 
       {/* Zoom controls */}
@@ -757,7 +725,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#17130f',
     zIndex: 1,
   },
-  // Map pin (used inside PointAnnotation)
+  // Map pin (used inside Marker)
   mapPin: {
     alignItems: 'center',
     width: 36,

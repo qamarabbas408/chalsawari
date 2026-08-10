@@ -6,10 +6,11 @@ import {
   TouchableOpacity,
   Platform,
 } from 'react-native';
-import { MapView, Camera, PointAnnotation, UserLocation, ShapeSource, LineLayer } from '@rnmapbox/maps';
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import { useSelector, useDispatch } from 'react-redux';
 import GlobalFonts from '../styles/GlobalFonts';
 import { toggleMapStyle } from '../features/preferences/preferencesSlice';
+import { GOOGLE_MAP_STYLES } from '../utils/googleMaps';
 import type { RootState } from '../store';
 
 const ORANGE = '#e2984f';
@@ -20,7 +21,6 @@ const BG = '#17130f';
 export default function RideActiveScreen({ navigation, route }: any) {
   const { pickupCoord, destination, biker, fareAmount, routeGeometry } = route.params;
   const mapRef = useRef<MapView>(null);
-  const cameraRef = useRef<any>(null);
   const dispatch = useDispatch();
   const mapStyle = useSelector((state: RootState) => state.preferences.mapStyle);
   const [driverCoord, setDriverCoord] = useState<[number, number]>([
@@ -41,38 +41,34 @@ export default function RideActiveScreen({ navigation, route }: any) {
 
   useEffect(() => {
     const destCoord = destination?.coordinate || pickupCoord;
-    cameraRef.current?.setCamera({
-      bounds: {
-        ne: [
-          Math.max(pickupCoord[0], destCoord[0]) + 0.015,
-          Math.max(pickupCoord[1], destCoord[1]) + 0.01,
-        ],
-        sw: [
-          Math.min(pickupCoord[0], destCoord[0]) - 0.015,
-          Math.min(pickupCoord[1], destCoord[1]) - 0.01,
-        ],
-        paddingTop: 160,
-        paddingBottom: 320,
-        paddingLeft: 60,
-        paddingRight: 60,
+    mapRef.current?.fitToCoordinates(
+      [
+        { latitude: pickupCoord[1], longitude: pickupCoord[0] },
+        { latitude: destCoord[1], longitude: destCoord[0] },
+      ],
+      {
+        edgePadding: { top: 160, bottom: 320, left: 60, right: 60 },
+        animated: true,
       },
-      animationDuration: 1000,
-    });
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleZoomIn = useCallback(async () => {
     if (!mapRef.current) return;
     try {
-      const zoom = await mapRef.current.getZoom();
-      cameraRef.current?.setCamera({ zoomLevel: Math.min(zoom + 1, 20), animationDuration: 300 });
+      const camera = await mapRef.current.getCamera();
+      const zoom = camera.zoom ?? 15;
+      mapRef.current.animateCamera({ zoom: Math.min(zoom + 1, 20) }, { duration: 300 });
     } catch {}
   }, []);
 
   const handleZoomOut = useCallback(async () => {
     if (!mapRef.current) return;
     try {
-      const zoom = await mapRef.current.getZoom();
-      cameraRef.current?.setCamera({ zoomLevel: Math.max(zoom - 1, 2), animationDuration: 300 });
+      const camera = await mapRef.current.getCamera();
+      const zoom = camera.zoom ?? 15;
+      mapRef.current.animateCamera({ zoom: Math.max(zoom - 1, 2) }, { duration: 300 });
     } catch {}
   }, []);
 
@@ -80,61 +76,57 @@ export default function RideActiveScreen({ navigation, route }: any) {
     navigation.reset({ index: 0, routes: [{ name: 'Explore' }] });
   };
 
-  const routeGeoJSON = routeGeometry
-    ? {
-        type: 'FeatureCollection' as const,
-        features: [
-          {
-            type: 'Feature' as const,
-            properties: {},
-            geometry: {
-              type: 'LineString' as const,
-              coordinates: routeGeometry,
-            },
-          },
-        ],
-      }
-    : null;
+  const routeLatLngs = routeGeometry
+    ? routeGeometry.map(([lng, lat]: [number, number]) => ({ latitude: lat, longitude: lng }))
+    : [];
 
   return (
     <View style={styles.container}>
       <MapView
         ref={mapRef}
         style={styles.map}
-        styleURL={mapStyle === 'light' ? 'mapbox://styles/mapbox/light-v11' : mapStyle === 'dark' ? 'mapbox://styles/mapbox/dark-v11' : 'mapbox://styles/mapbox/satellite-streets-v12'}
-        scaleBarEnabled={false}
+        provider={PROVIDER_GOOGLE}
+        mapType={mapStyle === 'terrain' ? 'terrain' : 'standard'}
+        customMapStyle={mapStyle === 'terrain' ? undefined : GOOGLE_MAP_STYLES[mapStyle]}
+        showsUserLocation
+        showsMyLocationButton={false}
+        initialRegion={{
+          latitude: pickupCoord[1],
+          longitude: pickupCoord[0],
+          latitudeDelta: 0.1,
+          longitudeDelta: 0.1,
+        }}
         zoomEnabled
         scrollEnabled
         pitchEnabled={false}
         rotateEnabled={false}
       >
-        <Camera ref={cameraRef} defaultSettings={{ zoomLevel: 15, centerCoordinate: pickupCoord }} />
-        <UserLocation visible />
-
-        {routeGeoJSON && (
-          <ShapeSource id="route-line" shape={routeGeoJSON}>
-            <LineLayer id="route-line" style={{ lineColor: ORANGE, lineWidth: 3, lineCap: 'round', lineJoin: 'round' }} />
-          </ShapeSource>
+        {routeLatLngs.length > 0 && (
+          <Polyline
+            coordinates={routeLatLngs}
+            strokeColor={ORANGE}
+            strokeWidth={3}
+          />
         )}
 
-        <PointAnnotation id="driver-marker" coordinate={driverCoord}>
+        <Marker coordinate={{ latitude: driverCoord[1], longitude: driverCoord[0] }}>
           <View style={styles.driverPin}>
             <Text style={styles.driverPinIcon}>🏍️</Text>
           </View>
-        </PointAnnotation>
+        </Marker>
 
-        <PointAnnotation id="pickup-marker" coordinate={pickupCoord}>
+        <Marker coordinate={{ latitude: pickupCoord[1], longitude: pickupCoord[0] }}>
           <View style={styles.mapPin}>
             <View style={[styles.mapPinCircle, { backgroundColor: TEAL }]} />
           </View>
-        </PointAnnotation>
+        </Marker>
 
         {destination && (
-          <PointAnnotation id="dest-marker" coordinate={destination.coordinate}>
+          <Marker coordinate={{ latitude: destination.coordinate[1], longitude: destination.coordinate[0] }}>
             <View style={styles.mapPin}>
               <View style={styles.mapPinCircle} />
             </View>
-          </PointAnnotation>
+          </Marker>
         )}
       </MapView>
 
@@ -155,7 +147,7 @@ export default function RideActiveScreen({ navigation, route }: any) {
         activeOpacity={0.7}
         onPress={() => dispatch(toggleMapStyle())}
       >
-        <Text style={styles.mapStyleToggleText}>{mapStyle === 'light' ? '☀️' : mapStyle === 'dark' ? '🌙' : '🛰️'}</Text>
+        <Text style={styles.mapStyleToggleText}>{mapStyle === 'light' ? '☀️' : mapStyle === 'dark' ? '🌙' : '🏔️'}</Text>
       </TouchableOpacity>
 
       {/* Driver info card */}

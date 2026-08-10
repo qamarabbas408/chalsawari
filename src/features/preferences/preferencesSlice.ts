@@ -1,7 +1,7 @@
 import { createSlice } from '@reduxjs/toolkit';
 
 interface PreferencesState {
-  mapStyle: 'light' | 'dark' | 'satellite';
+  mapStyle: 'light' | 'dark' | 'terrain';
 }
 
 const initialState: PreferencesState = {
@@ -13,7 +13,7 @@ const preferencesSlice = createSlice({
   initialState,
   reducers: {
     toggleMapStyle(state) {
-      const order: PreferencesState['mapStyle'][] = ['light', 'dark', 'satellite'];
+      const order: PreferencesState['mapStyle'][] = ['light', 'dark', 'terrain'];
       const idx = order.indexOf(state.mapStyle);
       state.mapStyle = order[(idx + 1) % order.length];
     },

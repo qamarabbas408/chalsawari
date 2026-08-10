@@ -8,11 +8,12 @@ import {
   Animated,
   FlatList,
 } from 'react-native';
-import { MapView, Camera, UserLocation } from '@rnmapbox/maps';
+import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSelector, useDispatch } from 'react-redux';
 import GlobalFonts from '../styles/GlobalFonts';
 import { toggleMapStyle } from '../features/preferences/preferencesSlice';
+import { GOOGLE_MAP_STYLES } from '../utils/googleMaps';
 import type { RootState } from '../store';
 
 const ORANGE = '#e2984f';
@@ -35,7 +36,6 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
   const dispatch = useDispatch();
   const mapStyle = useSelector((state: RootState) => state.preferences.mapStyle);
   const mapRef = useRef<MapView>(null);
-  const cameraRef = useRef<Camera>(null);
   const [centerCoord, setCenterCoord] = useState<[number, number]>(
     route.params?.initialCoordinate || GILGIT_COORDS
   );
@@ -80,17 +80,11 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
     return () => bounce.stop();
   }, [bounceAnim]);
 
-  const handleMapRegionChange = async () => {
-    if (!mapRef.current) return;
-    try {
-      const center = await mapRef.current.getCenter();
-      if (center) {
-        setCenterCoord(center as [number, number]);
-      }
-    } catch (e) {
-      // silent
+  const handleMapRegionChange = useCallback((region: { latitude: number; longitude: number }) => {
+    if (region && typeof region.latitude === 'number' && typeof region.longitude === 'number') {
+      setCenterCoord([region.longitude, region.latitude]);
     }
-  };
+  }, []);
 
   const handleConfirm = () => {
     navigation.navigate({
@@ -119,16 +113,18 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
   const handleZoomIn = useCallback(async () => {
     if (!mapRef.current) return;
     try {
-      const zoom = await mapRef.current.getZoom();
-      cameraRef.current?.setCamera({ zoomLevel: Math.min(zoom + 1, 20), animationDuration: 300 });
+      const camera = await mapRef.current.getCamera();
+      const zoom = camera.zoom ?? 16;
+      mapRef.current.animateCamera({ zoom: Math.min(zoom + 1, 20) }, { duration: 300 });
     } catch {}
   }, []);
 
   const handleZoomOut = useCallback(async () => {
     if (!mapRef.current) return;
     try {
-      const zoom = await mapRef.current.getZoom();
-      cameraRef.current?.setCamera({ zoomLevel: Math.max(zoom - 1, 2), animationDuration: 300 });
+      const camera = await mapRef.current.getCamera();
+      const zoom = camera.zoom ?? 16;
+      mapRef.current.animateCamera({ zoom: Math.max(zoom - 1, 2) }, { duration: 300 });
     } catch {}
   }, []);
 
@@ -138,25 +134,25 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
       <MapView
         ref={mapRef}
         style={styles.map}
-        styleURL={mapStyle === 'light' ? 'mapbox://styles/mapbox/light-v11' : mapStyle === 'dark' ? 'mapbox://styles/mapbox/dark-v11' : 'mapbox://styles/mapbox/satellite-streets-v12'}
-        onMapIdle={handleMapRegionChange}
-        onCameraChanged={() => setIsDragging(true)}
-        onDidFinishLoadingMap={() => setIsDragging(false)}
-        scaleBarEnabled={false}
+        provider={PROVIDER_GOOGLE}
+        mapType={mapStyle === 'terrain' ? 'terrain' : 'standard'}
+        customMapStyle={mapStyle === 'terrain' ? undefined : GOOGLE_MAP_STYLES[mapStyle]}
+        showsUserLocation
+        showsMyLocationButton={false}
+        initialRegion={{
+          latitude: centerCoord[1],
+          longitude: centerCoord[0],
+          latitudeDelta: 0.05,
+          longitudeDelta: 0.05,
+        }}
+        onRegionChangeComplete={handleMapRegionChange}
+        onPanDrag={() => setIsDragging(true)}
+        onMapReady={() => setIsDragging(false)}
         zoomEnabled
         scrollEnabled
         pitchEnabled
         rotateEnabled
-      >
-        <Camera
-          ref={cameraRef}
-          defaultSettings={{
-            zoomLevel: 16,
-            centerCoordinate: centerCoord,
-          }}
-        />
-        <UserLocation visible />
-      </MapView>
+      />
 
       {/* Center pin — only show on Map tab */}
       {activeTab === 'map' && (
@@ -178,7 +174,7 @@ export default function LocationPickerScreen({ navigation, route }: LocationPick
           activeOpacity={0.7}
           onPress={() => dispatch(toggleMapStyle())}
         >
-          <Text style={styles.mapStyleToggleText}>{mapStyle === 'light' ? '☀️' : mapStyle === 'dark' ? '🌙' : '🛰️'}</Text>
+          <Text style={styles.mapStyleToggleText}>{mapStyle === 'light' ? '☀️' : mapStyle === 'dark' ? '🌙' : '🏔️'}</Text>
         </TouchableOpacity>
       )}
 

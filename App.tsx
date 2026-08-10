@@ -11,10 +11,6 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import {
   SafeAreaProvider,
 } from 'react-native-safe-area-context';
-import Mapbox from '@rnmapbox/maps';
-import { MAPBOX_ACCESS_TOKEN } from './src/config/tokens';
-
-Mapbox.setAccessToken(MAPBOX_ACCESS_TOKEN);
 
 // Redux + Persist imports
 import { Provider } from 'react-redux';
